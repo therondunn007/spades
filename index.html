@@ -1350,6 +1350,13 @@ function takeBid(idx){
     if(myEpoch!==epoch||!G||G.phase!=='bidding') return;
     G.players[idx].bid=aiBid(G.players[idx]);
     setMsg('<b>'+escHtml(G.players[idx].name)+'</b> bids '+(G.players[idx].bid===0?'<b>Nil</b>':'<b>'+G.players[idx].bid+'</b>')+'.');
+    /* Tutorial: the bid announcement holds until the player taps
+       Next in the guide bar. The next computer bid used to land
+       about a second later and sweep "Wanda bids 3." away before it
+       could be read — every bid in the tutorial is therefore gated
+       the same way: tutRender draws the Next button for this hold,
+       and its tap is what calls nextBid. */
+    if(G.tutorial && typeof TUT!=='undefined' && TUT){ TUT._bidHold=true; TUT._bidHoldFor=idx; renderAll(); return; }
     renderAll(); nextBid();
   }, 620);
 }
@@ -1462,6 +1469,23 @@ function scheduleAI(){
      lead card nobody holds. */
   if(G.players.every(function(p){ return p.hand.length===0; })){ endHand(); return; }
   if(G.players[G.current].human) { renderAll(); return; }
+  /* Tutorial: a trick never starts on its own. When a computer
+     player is about to lead, the guide bar is showing the frozen
+     watch note and the table centre is showing its lead line — the
+     lead card used to land ~a second later and swap both away
+     before either could be read (worst when the player sat right
+     behind the leader and their turn instruction replaced the note
+     almost immediately). The lead is therefore held until the
+     player taps Next in the guide bar: tutRender draws that button
+     while _leadHold names this trick, and the tap marks the trick
+     _leadDone and calls back here to play the lead. Mid-trick
+     computer plays are NOT gated — the watch note is frozen for
+     those, word for word, so nothing on screen changes while they
+     land. */
+  if(G.tutorial && typeof TUT!=='undefined' && TUT && G.trick.length===0 && TUT._leadDone!==G.trickNo){
+    if(TUT._leadHold!==G.trickNo){ TUT._leadHold=G.trickNo; renderAll(); }
+    return;
+  }
   var myEpoch=epoch, idx=G.current;
   setTimeout(function(){
     if(myEpoch!==epoch||!G||G.phase!=='playing'||G.current!==idx) return;
@@ -1724,7 +1748,14 @@ function renderAll(){
     handEl.appendChild(b);
   });
   $('handInfo').textContent=(G.players[0].name==='You'?'Your hand':G.players[0].name+'’s hand')+' — Bid: '+(G.players[0].bid===null?'…':(G.players[0].bid===0?'Nil':G.players[0].bid))+' · Tricks won: '+G.players[0].tricks+(G.dealer===0?' · '+G.players[0].name+' dealt':'');
-  $('trickInfo').textContent = G.phase==='playing' ? ('Trick '+G.trickNo+' of '+G.cardsPer+(myTurn?' · '+G.players[0].name+' to play':' · waiting on '+G.players[G.current].name)) : (G.phase==='bidding'?'Bidding…':(G.phase==='review'?'Review your hand — no rush':''));
+  /* Tutorial: the "waiting on X" half of this line used to flip with
+     every computer card — each name visible for well under a second
+     as the cards landed — which is text rushing by exactly like the
+     guide-bar lines the tutorial holds for a Next tap. In the
+     tutorial the line is frozen to the trick counter alone while the
+     computer plays; it changes only when it becomes the player's
+     turn (below) or the trick completes (phase leaves 'playing'). */
+  $('trickInfo').textContent = G.phase==='playing' ? ('Trick '+G.trickNo+' of '+G.cardsPer+(myTurn?' · '+G.players[0].name+' to play':(G.tutorial?'':' · waiting on '+G.players[G.current].name))) : (G.phase==='bidding'?'Bidding…':(G.phase==='review'?'Review your hand — no rush':''));
   /* Review step: show the Ready bar only while the player is looking
      over a fresh hand, and fill in a quick count to help plan the bid. */
   var rb=$('reviewBar');
@@ -2116,7 +2147,8 @@ var TUT=null;
 function startTutorial(){
   if(typeof MP!=='undefined' && MP && MP.active) return;
   epoch++;
-  TUT={step:'intro', _shown:null, _txt:null, _scored:false, _nextFor:null, _bidAck:false};
+  TUT={step:'intro', _shown:null, _txt:null, _scored:false, _nextFor:null, _bidAck:false,
+       _bidHold:false, _bidHoldFor:null, _bidBtnFor:null, _leadHold:null, _leadDone:null, _leadBtnFor:null};
   var C=function(suit,rank){ return {suit:suit, rank:rank}; };
   G={
     count:4, players:[], dealer:0, teamScores:[0,0],
@@ -2293,6 +2325,35 @@ function tutRender(){
       act.appendChild(bx);
     }
   }
+  /* Bid announcements are held for a Next tap too: while a computer
+     bid is waiting to be read (takeBid sets _bidHold instead of
+     moving on), the guide bar carries a Next button keyed to the
+     bidder, and only its tap calls nextBid — so "Wanda bids 3."
+     stays on screen exactly as long as the player wants, instead of
+     being replaced by the next bid about a second later. */
+  if(step==='bid'){
+    if(TUT._bidHold){
+      if(TUT._bidBtnFor!==TUT._bidHoldFor){
+        TUT._bidBtnFor=TUT._bidHoldFor;
+        act.innerHTML='';
+        var bb=document.createElement('button');
+        bb.className='tut-next'; bb.type='button';
+        bb.textContent='Next →';
+        bb.addEventListener('click',function(){
+          if(!TUT || !G || G.phase!=='bidding' || !TUT._bidHold) return;
+          TUT._bidHold=false;
+          /* This render's bid block sees the hold released and
+             clears the button itself; then the bidding moves on. */
+          tutRender();
+          nextBid();
+        });
+        act.appendChild(bb);
+      }
+    } else if(TUT._bidBtnFor!==null && TUT._bidBtnFor!==undefined){
+      TUT._bidBtnFor=null;
+      act.innerHTML='';
+    }
+  }
   /* Trick results are explained, then held for a Next tap: while a
      finished trick sits on the table, the guide bar carries a Next
      button and the trick waits (playCard's gather timer defers to it
@@ -2300,6 +2361,12 @@ function tutRender(){
      why can be read at the player's own pace instead of vanishing
      when the cards are swept away. _nextFor keys the button to the
      trick it belongs to, so re-renders never stack duplicates.
+     A fresh trick is held the same way at its start: while
+     scheduleAI's lead hold names this trick, the watch note above
+     is the text to read and a Next button (keyed by _leadBtnFor)
+     releases the lead — the note and the table's centre line both
+     stay put until that tap, however quickly the player's own turn
+     would have followed the lead.
      Within a trick there is deliberately NO button and NO new text
      while the AI players play: tutPlayText returns one frozen line
      for every AI turn, so nothing in the guide bar changes from one
@@ -2321,9 +2388,28 @@ function tutRender(){
         });
         act.appendChild(nb);
       }
-    } else if(TUT._nextFor!==null && TUT._nextFor!==undefined){
-      TUT._nextFor=null;
-      act.innerHTML='';
+    } else if(G.phase==='playing' && TUT._leadHold!==null && TUT._leadHold!==undefined){
+      if(TUT._leadBtnFor!==G.trickNo){
+        TUT._leadBtnFor=G.trickNo;
+        act.innerHTML='';
+        var lb=document.createElement('button');
+        lb.className='tut-next'; lb.type='button';
+        lb.textContent='Next →';
+        lb.addEventListener('click',function(){
+          if(!TUT || !G || G.phase!=='playing' || TUT._leadHold===null || TUT._leadHold===undefined) return;
+          /* Mark this trick's lead released BEFORE re-rendering and
+             re-scheduling, so scheduleAI plays the lead instead of
+             holding the same trick again. */
+          TUT._leadDone=G.trickNo;
+          TUT._leadHold=null;
+          tutRender();
+          scheduleAI();
+        });
+        act.appendChild(lb);
+      }
+    } else {
+      if(TUT._nextFor!==null && TUT._nextFor!==undefined){ TUT._nextFor=null; act.innerHTML=''; }
+      if(TUT._leadBtnFor!==null && TUT._leadBtnFor!==undefined){ TUT._leadBtnFor=null; act.innerHTML=''; }
     }
   }
 }
