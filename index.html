@@ -1560,7 +1560,7 @@ function playCard(pIdx, card){
     G.players[wNow].tricks++;
     G.trickTallied=true;
     if(wNow===0) sndWin();
-    setMsg('<b>'+escHtml(G.players[wNow].name)+'</b> takes trick '+G.trickNo+'.');
+    setMsg('<b>'+escHtml(G.players[wNow].name)+'</b> '+(G.players[wNow].name==='You'?'take':'takes')+' trick '+G.trickNo+'.');
     renderAll();
     var myEpoch=epoch;
     /* Hold the completed trick on the table — all four cards face-up
@@ -2210,10 +2210,11 @@ function tutPlayText(){
   if(G.phase==='trickEnd' && G.trick.length){
     var wi=trickWinnerIdx(G.trick), w=G.trick[wi], led=G.trick[0].card.suit;
     var wn=escHtml(G.players[w.p].name);
+    var wv=(G.players[w.p].name==='You')?'take':'takes';
     if(w.card.suit==='s' && led!=='s'){
-      return '<b>'+wn+'</b> takes the trick with the '+rankLabel(w.card.rank)+'♠. '+escHtml(G.players[G.trick[0].p].name)+' led '+suitOf(G.trick[0].card).name.toLowerCase()+' — but a <b>spade beats every other suit</b>, so even a small spade wins over a king. That is what "spades are trump" means.';
+      return '<b>'+wn+'</b> '+wv+' the trick with the '+rankLabel(w.card.rank)+'♠. '+escHtml(G.players[G.trick[0].p].name)+' led '+suitOf(G.trick[0].card).name.toLowerCase()+' — but a <b>spade beats every other suit</b>, so even a small spade wins over a king. That is what "spades are trump" means.';
     }
-    return '<b>'+wn+'</b> takes the trick with the '+rankLabel(w.card.rank)+suitOf(w.card).sym+' — the <b>highest card of the suit that was led</b> wins the trick.'+(w.p===0?' That\'s one of your team\'s tricks — and the winner leads the next trick, so it\'s your lead.':' The winner leads the next trick.');
+    return '<b>'+wn+'</b> '+wv+' the trick with the '+rankLabel(w.card.rank)+suitOf(w.card).sym+' — the <b>highest card of the suit that was led</b> wins the trick.'+(w.p===0?' That\'s one of your team\'s tricks — and the winner leads the next trick, so it\'s your lead.':' The winner leads the next trick.');
   }
   if(G.phase!=='playing') return 'Watch the table — the winner of each trick leads the next one.';
   if(G.current!==0){
@@ -5150,7 +5151,7 @@ function mpApplyPublic(pub){
       held.trick=ft.trick;
       var wAbs=ft.trick[trickWinnerIdx(ft.trick)].p;
       var wName=(pub.players && pub.players[wAbs]) ? (cleanName(pub.players[wAbs].name||'')||'Player') : 'Player';
-      held.msg='<b>'+wName+'</b> takes trick '+ft.trickNo+'.';
+      held.msg='<b>'+wName+'</b> '+(wName==='You'?'take':'takes')+' trick '+ft.trickNo+'.';
       mpApplyPublicNow(held);
       if(!ft.shownAt) ft.shownAt=now;
       if(MP._holdTimer) clearTimeout(MP._holdTimer);
