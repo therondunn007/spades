@@ -1312,6 +1312,13 @@ function startBidding(){
 }
 function nextBid(){
   if(!G||G.phase!=='bidding') return;
+  /* Tutorial: the bidding explanation in the guide bar waits for the
+     player's Next tap, like every other tutorial explanation — the
+     computer bids (and then the bid sheet) used to sweep it away
+     after a few seconds, before it could be read. Nothing bids until
+     the guide bar's Next button for this step releases the hold
+     (see tutRender). */
+  if(G.tutorial && typeof TUT!=='undefined' && TUT && TUT.step==='bid' && !TUT._bidAck){ renderAll(); return; }
   if(G.bidQueue.length===0){
     G.phase='playing';
     G.leader=(G.dealer+1)%G.count; G.current=G.leader;
@@ -1490,6 +1497,17 @@ function playCard(pIdx, card){
        and is gone before the next lead card lands. */
     var wNow=G.trick[trickWinnerIdx(G.trick)].p;
     G.phase='trickEnd';
+    /* Tally the trick NOW as well: the winner is decided the moment
+       the last card lands, so the scoreboard's Tricks total belongs
+       to this moment — not to finishTrick, which only sweeps the
+       cards away. In the tutorial that sweep waits for the player's
+       Next tap, and the count used to lag a full trick behind until
+       it came. trickTallied tells finishTrick the count is already
+       in, so the trick is never added twice; the flag rides along in
+       the autosave (which stores all of G) and in the host backup,
+       so a table reopened or rebuilt mid-hold still counts it once. */
+    G.players[wNow].tricks++;
+    G.trickTallied=true;
     if(wNow===0) sndWin();
     setMsg('<b>'+escHtml(G.players[wNow].name)+'</b> takes trick '+G.trickNo+'.');
     renderAll();
@@ -1518,7 +1536,12 @@ function playCard(pIdx, card){
 function finishTrick(){
   if(!G||G.phase!=='trickEnd'||G.trick.length===0) return;
   var w=G.trick[trickWinnerIdx(G.trick)].p;
-  G.players[w].tricks++;
+  /* The trick was already tallied when the last card landed (see
+     playCard) — count it here only for a finished trick that arrived
+     without that tally, e.g. a game saved by an older build and
+     reopened with the trick still on the table. */
+  if(!G.trickTallied) G.players[w].tricks++;
+  G.trickTallied=false;
   G.trick=[]; G.trickNo++; G.leader=w; G.current=w; G.phase='playing';
   /* Hand over? Settle it BEFORE anything renders or publishes: the
      cleared-table "playing" state with every hand empty must never
@@ -2089,7 +2112,7 @@ var TUT=null;
 function startTutorial(){
   if(typeof MP!=='undefined' && MP && MP.active) return;
   epoch++;
-  TUT={step:'intro', _shown:null, _txt:null, _scored:false, _nextFor:null};
+  TUT={step:'intro', _shown:null, _txt:null, _scored:false, _nextFor:null, _bidAck:false};
   var C=function(suit,rank){ return {suit:suit, rank:rank}; };
   G={
     count:4, players:[], dealer:0, teamScores:[0,0],
@@ -2157,8 +2180,10 @@ function tutRender(){
   var rsb=$('reshuffleBtn'); if(rsb) rsb.style.display='none';
   /* Steps advance with the game itself: the first two are read at the
      player's pace (Next buttons), the rest follow the phases — except
-     each finished trick's explanation, which also waits for a Next
-     tap (see the play-step block at the bottom of this function). */
+     the bidding intro, which holds the whole bidding round for a Next
+     tap (see nextBid), and each finished trick's explanation, which
+     also waits for a Next tap (see the play-step block at the bottom
+     of this function). */
   var step=TUT.step;
   if(G.phase==='bidding'){ if(step!=='yourbid') step='bid'; }
   else if(G.phase==='playing' || G.phase==='trickEnd'){ step='play'; }
@@ -2180,7 +2205,7 @@ function tutRender(){
     html='Happy with your hand? Tap the big gold <b>Ready — make my bid</b> button under your cards to start the bidding. In every game your cards wait like this for as long as you want — there is never a timer.';
   } else if(step==='bid'){
     lbl='Learn to play · 3 of 5 — bidding';
-    html='Bidding! Everyone names how many tricks they think they\'ll win — watch the bids land under each name. '+names[1]+', '+names[2]+' and '+names[3]+' bid first, then the bid sheet opens for you. Your bid <b>adds to '+names[2]+'\'s</b>: the team has to win that many tricks together.';
+    html='Bidding! Everyone names how many tricks they think they\'ll win. When you tap <b>Next</b>, watch the bids land under each name — '+names[1]+', '+names[2]+' and '+names[3]+' bid first, then the bid sheet opens for you. Your bid <b>adds to '+names[2]+'\'s</b>: the team has to win that many tricks together.';
   } else if(step==='yourbid'){
     lbl='Learn to play · 3 of 5 — your bid';
     html='Your turn to bid — the sheet on screen walks you through this one.';
@@ -2226,6 +2251,25 @@ function tutRender(){
         tutRender();
       });
       act.appendChild(nx);
+    }
+    if(step==='bid' && !TUT._bidAck){
+      /* The bidding intro waits here too: nextBid holds the whole
+         bidding round until this tap, so the explanation can't be
+         swept away by the computer bids landing or the bid sheet
+         opening — it stays until the player has read it. */
+      var bx=document.createElement('button');
+      bx.className='tut-next'; bx.type='button';
+      bx.textContent='Next — start the bidding →';
+      bx.addEventListener('click',function(){
+        if(!TUT || !G || G.phase!=='bidding') return;
+        /* Release the hold nextBid keeps on this step; the _shown
+           reset makes tutRender clear this button, then the bids run. */
+        TUT._bidAck=true;
+        TUT._shown=null;
+        tutRender();
+        nextBid();
+      });
+      act.appendChild(bx);
     }
   }
   /* Trick results are explained, then held for a Next tap: while a
@@ -3616,7 +3660,7 @@ function mpSerializeBackup(){
   var teamScores=G.teamScores;
   if(G.count===4 && MP.mySeat%2===1) teamScores=[G.teamScores[1],G.teamScores[0]];
   return {
-    count:G.count, scoringMode:G.scoringMode, phase:G.phase,
+    count:G.count, scoringMode:G.scoringMode, phase:G.phase, trickTallied:!!G.trickTallied,
     dealer:mpViewToAbs(G.dealer), current:mpViewToAbs(G.current), leader:mpViewToAbs(G.leader),
     trickNo:G.trickNo, cardsPer:G.cardsPer, handNo:G.handNo, dealId:G.dealId||null, over:!!G.over,
     teamScores:teamScores, absPlayers:absPlayers, replaced:MP.replaced||{},
@@ -3655,7 +3699,7 @@ function mpRebuildFromBackup(backup){
   G={
     count:count, players:players,
     dealer:toView(backup.dealer), teamScores:teamScores,
-    phase:backup.phase, trick:(backup.trick||[]).map(function(t){ return { p:toView(t.p), card:t.card }; }),
+    phase:backup.phase, trickTallied:!!backup.trickTallied, trick:(backup.trick||[]).map(function(t){ return { p:toView(t.p), card:t.card }; }),
     current:toView(backup.current), leader:toView(backup.leader),
     trickNo:backup.trickNo, cardsPer:backup.cardsPer, handNo:backup.handNo,
     /* A rebuilt table in review keeps the deal's ID, so Ready taps
