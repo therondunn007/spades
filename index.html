@@ -122,6 +122,19 @@ body:has(#resultOverlay.on) #menuBtn{position:relative;z-index:50}
 .review-bar .review-title{font-size:19px;font-weight:bold;margin:0;line-height:1.3}
 .review-bar .review-sub{margin:8px auto 0;max-width:520px}
 
+/* ---------- Tutorial (guided practice hand) ---------- */
+.tut-bar{margin:0 0 12px;background:linear-gradient(165deg,#2b2410,#1c180b);border:2px solid var(--gold);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+.tut-bar[hidden]{display:none !important}
+.tut-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.tut-step{font-family:Verdana,sans-serif;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-soft);font-weight:bold}
+.tut-exit{background:transparent;border:1px solid rgba(255,255,255,.4);color:var(--text);border-radius:999px;padding:5px 13px;font-size:13px;font-family:Verdana,sans-serif;min-height:2rem;flex:none}
+.tut-exit:active{transform:scale(.96)}
+.tut-text{line-height:1.55;font-size:15.5px}
+.tut-text b{color:var(--gold-soft)}
+.tut-actions{margin-top:11px}
+.tut-next{display:block;width:100%;background:var(--gold);color:#231a02;border:none;border-radius:12px;padding:12px 18px;font-size:16px;font-weight:bold}
+.tut-next:active{transform:scale(.98)}
+
 /* ---------- Cards ---------- */
 .card{
   width:62px;height:88px;border-radius:9px;background:var(--paper);color:var(--black);
@@ -273,6 +286,20 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
 .mp-replace-bar{display:grid;gap:8px;margin-top:8px}
 .mp-replace-bar:empty{display:none}
 .mp-replace-bar button{padding:11px;border-radius:11px;background:#7a4a12;color:#ffe9bd;border:1px solid #c98a2d;font-size:15px;text-align:left}
+/* ---------- Nudge (multiplayer turn reminder) ---------- */
+.nudge-banner{margin:0 0 10px;background:linear-gradient(165deg,#7a5f14,#5c470e);border:2px solid var(--gold);border-radius:14px;padding:13px 16px;box-shadow:var(--shadow);font-size:17px;font-weight:bold;text-align:center;color:#fff8e1}
+.nudge-banner[hidden]{display:none !important}
+.nudge-btn{margin-top:7px;background:var(--gold);color:#231a02;border:none;border-radius:9px;padding:6px 12px;font-size:13.5px;font-weight:bold;font-family:Verdana,sans-serif;min-height:2rem}
+.nudge-btn:active{transform:scale(.96)}
+.nudge-btn.sent{background:transparent;color:var(--muted);border:1px solid rgba(255,255,255,.3);font-weight:normal}
+/* ---------- Tutorial skip on overlay sheets ----------
+   Sheets (the bid sheet above all) cover the tutorial guide bar and
+   its Skip button, so every sheet carries its own Skip tutorial
+   control while the tutorial is running. JS shows/hides them with
+   the tutorial (see refreshTutSkip) — outside the tutorial they
+   never appear. */
+.tut-skip-btn{display:block;width:100%;margin-top:12px;padding:11px;border-radius:11px;background:transparent;color:#f0cf8a;border:1px solid rgba(212,175,55,.6);font-size:15px;font-family:Verdana,sans-serif}
+.tut-skip-btn:active{transform:scale(.98)}
 .mp-joinreq-bar{display:grid;gap:8px;margin-top:8px}
 .mp-joinreq-bar:empty{display:none}
 .mp-joinreq{background:rgba(212,175,55,.12);border:1px solid rgba(212,175,55,.5);border-radius:11px;padding:10px 11px;font-family:Verdana,sans-serif;font-size:13.5px;line-height:1.5;color:var(--text)}
@@ -383,6 +410,8 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
       <p class="small muted" style="text-align:center;margin:8px 0 0">See every table that's open, who's sitting at it, and ask to join — no code needed.</p>
       <button class="ghost-btn" id="friendsBtn1">👥 Friends — add players by game name <span class="fr-badge"></span></button>
       <p class="small muted" style="text-align:center;margin:8px 0 0">Pick a unique game name, add friends by theirs, and invite them to your table right inside the game — no phone number needed.</p>
+      <button class="ghost-btn" id="learnBtn1">🎓 Learn to play — a guided first hand</button>
+      <p class="small muted" style="text-align:center;margin:8px 0 0">Never played Spades? This short practice hand walks you through it step by step — you bid and play the cards yourself, with hints all the way. Skip out any time.</p>
       <button class="ghost-btn" id="howBtn1">How to play &amp; scoring</button>
       <button class="ghost-btn" id="installBtn1">⬇ Install app — add to home screen</button>
       <button class="ghost-btn" id="namesBtn1">✎ Player names</button>
@@ -406,6 +435,12 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
       <div class="mp-replace-bar" id="mpReplaceBar"></div>
       <div class="mp-joinreq-bar" id="mpJoinReqBar"></div>
       <div class="mp-table-notes" id="mpTableNotes"></div>
+    </div>
+    <div class="nudge-banner" id="nudgeBanner" role="alert" hidden>⏰ Your turn — everyone's waiting</div>
+    <div class="tut-bar" id="tutBar" hidden>
+      <div class="tut-head"><span class="tut-step" id="tutStepLabel">Learn to play</span><button class="tut-exit" id="tutExitBtn" type="button">Skip tutorial ✕</button></div>
+      <div class="tut-text" id="tutText"></div>
+      <div class="tut-actions" id="tutActions"></div>
     </div>
     <div class="table-zone">
       <div class="table-grid">
@@ -440,6 +475,7 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
       <button id="restartBtn" class="primary"><span>↻ Restart game</span><span class="hint">fresh scores, fresh shuffle</span></button>
       <button id="scoreModeBtn"><span>🏆 Scoring</span><span class="hint" id="scoreModeHint">Bid = points · first to 35</span></button>
       <button id="setupBtn"><span>♠ New table setup</span><span class="hint">change player count</span></button>
+      <button id="menuLeaveBtn" style="display:none"><span>🚪 Leave game</span><span class="hint" id="menuLeaveHint">back to the start screen</span></button>
       <button id="deckBtn"><span>🃏 Card deck</span><span class="hint" id="deckHint">Classic</span></button>
       <button id="namesBtn"><span>✎ Player names</span><span class="hint">yours + the table's</span></button>
       <button id="friendsBtn2"><span>👥 Friends</span><span class="hint">add by game name · <span class="fr-badge">invite in the app</span></span></button>
@@ -516,6 +552,7 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
     <p class="small muted" id="bidContext">How many tricks will you take?</p>
     <div class="bid-grid" id="bidGrid"></div>
     <p class="small muted"><b>Nil (0)</b> is a promise to take no tricks at all: +10 points if you pull it off, −10 if you take even one. In a 4-player game your bid adds to your partner's — the team has to make the combined total — except Nil, which is scored on its own, separate from your partner's bid.</p>
+    <button class="tut-skip-btn" id="bidTutSkipBtn" type="button" style="display:none">Skip tutorial ✕</button>
   </div>
 </div>
 
@@ -553,6 +590,7 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
       <li><b>Your name on the table:</b> Menu → <b>Player names</b> lets you play under your own name — everyone at the table sees it — and rename the computer players too. Your bot names stay on your phone in solo play; in a room the host sets the bot names so they match on every screen, and only the host can change them. Names are remembered for next time.</li>
       <li><b>Seats around the table:</b> in a partners game your partner sits <b>across from you</b>, with an opponent on your <b>left</b> and one on your <b>right</b> — just like a real table. Heads-up, your opponent sits across; with 3 players, the two opponents sit either side of you. When anyone plays a card it lands on the table <b>in front of that player</b> — yours at the bottom edge, your partner's at the top, the opponents' at the sides — and once all the cards are down the full trick stays on the table a few seconds before it's swept away, so you can take in who played what.</li>
       <li><b>Reshuffle (solo only):</b> the <b>🔀 Reshuffle &amp; start a new game</b> button under your hand starts a brand-new game with a fresh shuffle any time. It never appears at a multiplayer table — a live game can't be restarted from one phone.</li>
+      <li><b>Nudge (multiplayer):</b> if it's your turn and 30 seconds go by without a card, your phone shows a <b>"Your turn — everyone's waiting"</b> banner with a chime. Everyone else at the table gets a <b>Nudge</b> button next to your name — tapping it sends you the same banner and chime, and a push pop-up if your app is closed. One nudge per person per turn, and a nudge never plays a card for you. If a player is away a full minute, the host can still replace them with the computer, as before.</li>
       <li><b>Table chat (multiplayer):</b> tap <b>💬 Chat</b> at the table — or <b>Table chat</b> on the hand scores between hands — to text everyone at the table, or join <b>live voice chat</b>. Tap <b>End chat — back to the game</b> to return to the game in progress; voice chat keeps running while you play, and the red <b>End voice chat</b> button at the table ends it whenever it's running. Between hands, ending chat brings the <b>hand scores</b> back — opening chat never loses them — and while a scored hand is waiting, the <b>Menu</b> also offers <b>Next deal</b>, so the next hand can always be dealt without restarting and wiping the scores.</li>
     </ul>
     <button class="big-btn" id="closeHowBtn">Got it</button>
@@ -1053,6 +1091,9 @@ function loadSettings(){
 }
 function saveGame(){
   if(!G) return;
+  /* The guided practice hand is a throwaway — it must never overwrite
+     the player's real saved game. */
+  if(G.tutorial) return;
   /* Multiplayer games live in the shared room, not in this device's solo
      save — never overwrite a solo save with a multiplayer table. */
   if(typeof MP!=='undefined' && MP && MP.active) return;
@@ -1303,6 +1344,12 @@ function takeBid(idx){
 }
 function showBidUI(){
   $('bidContext').textContent='Hand '+G.handNo+' · You have '+G.players[0].hand.length+' cards. '+(G.count===4?'Your partner '+G.players[2].name+' bids too — your bids combine. ':'')+'How many tricks will you take?';
+  /* Tutorial: the bid sheet covers the guide bar, so the guidance for
+     this step rides on the sheet itself. */
+  if(typeof TUT!=='undefined' && TUT){
+    $('bidContext').textContent='Your bid. Count the tricks you can count on: your A♠ always wins one, and your K♠ should win another — so tap 2. (Bid what you honestly expect: your team only scores if you make your combined bid. Nil — the 0 — is a dare: promise to win no tricks at all, for +10 if you pull it off.)';
+    TUT.step='yourbid'; tutRender();
+  }
   var grid=$('bidGrid'); grid.innerHTML='';
   for(var b=0;b<=G.cardsPer;b++){
     (function(bid){
@@ -1555,6 +1602,9 @@ function renderScores(){
 }
 function renderAll(){
   if(!G) return;
+  /* Nudge turn tracking runs before the seats render, so a seat whose
+     turn has run long enough grows its Nudge button in this render. */
+  if(typeof nudgeObserve==='function') nudgeObserve();
   renderScores();
   /* Seats around the table: your partner sits across from you (the
      top slot), the opponents sit at the left and right, level with
@@ -1578,6 +1628,10 @@ function renderAll(){
       var div=document.createElement('div');
       div.className='opp'+(G.current===i&&(G.phase==='playing'||G.phase==='bidding')?' turn':'')+(away?' away':'')+((G.count===4&&i===2)?' partner':'');
       div.innerHTML='<div class="nm">'+escHtml(p.name)+(G.count===4&&i===2?' 🤝':'')+(away?' ⏳':'')+'</div><div class="backs" aria-hidden="true">'+'🂠'.repeat(Math.min(p.hand.length,13))+'</div><div class="dt">'+p.hand.length+' cards · Bid: '+(p.bid===null?'…':(p.bid===0?'Nil':p.bid))+' · Tricks: '+p.tricks+(G.dealer===i?' · Dealer':'')+(away?'<br>⏳ Away — waiting to reconnect':'')+'</div>';
+      /* Nudge: once a human seat's turn has run 30 seconds, everyone
+         else at the table gets a Nudge button under that seat's name
+         (multiplayer only, human seats only — see nudgeButtonFor). */
+      if(typeof nudgeButtonFor==='function'){ var nb=nudgeButtonFor(i); if(nb) div.appendChild(nb); }
       var slot=seatSlots[slotFor(i)];
       if(slot) slot.appendChild(div);
     })(i);
@@ -1649,6 +1703,8 @@ function renderAll(){
   /* Multiplayer host: the room is the source of truth, so every render
      also publishes the table (public state + each player's private hand). */
   if(typeof MP!=='undefined' && MP && MP.active && MP.isHost && typeof mpHostSync==='function') mpHostSync();
+  /* Tutorial: keep the guide bar in step with the table. */
+  tutRender();
 }
 
 /* ================= Overlays & menu wiring ================= */
@@ -1667,6 +1723,9 @@ function closeAll(){ ['menuOverlay','bidOverlay','resultOverlay','howOverlay','i
    Hosts whose sheet content is somehow missing get it rebuilt by
    mpShowHostResult (multiplayer script) instead. */
 function reshowResultIfScoring(){
+  /* In the tutorial the guide bar carries the hand result instead of
+     the result sheet — never bring the sheet back over it. */
+  if(typeof TUT!=='undefined' && TUT) return;
   if(!G || G.phase!=='scoring') return;
   if($('resultBody').innerHTML){ $('resultOverlay').classList.add('on'); return; }
   if(typeof MP!=='undefined' && MP && MP.active && MP.isHost && typeof mpShowHostResult==='function') mpShowHostResult();
@@ -1680,7 +1739,7 @@ $('menuBtn').addEventListener('click',function(){
      the game-over wording and the guest case below. */
   var nd=$('menuNextDealBtn');
   if(nd){
-    var waiting=!!(G && G.phase==='scoring');
+    var waiting=!!(G && G.phase==='scoring' && !(typeof TUT!=='undefined' && TUT));
     nd.style.display=waiting?'':'none';
     if(waiting){
       var ndl=$('menuNextDealLabel'); if(ndl) ndl.textContent=G.over?'🏆 Play again — fresh game':'🃏 Next deal';
@@ -1688,6 +1747,20 @@ $('menuBtn').addEventListener('click',function(){
     }
   }
   var so=$('mpStepOutBtn2'); if(so) so.style.display=(typeof MP!=='undefined' && MP && MP.active && MP.isHost)?'':'none';
+  /* Leave game: offered whenever a game or a table is active. The hint
+     says what leaving means in each case — a saved solo game that
+     resumes on reopen, a guest leaving a table, or the host's leave,
+     which closes the table. */
+  var lv=$('menuLeaveBtn');
+  if(lv){
+    var inMp=(typeof MP!=='undefined' && MP && MP.active);
+    var leaveActive=!!G || inMp;
+    lv.style.display=leaveActive?'':'none';
+    var lh=$('menuLeaveHint');
+    if(lh && leaveActive) lh.textContent=(typeof TUT!=='undefined' && TUT) ? 'end the practice hand and go back'
+      : inMp ? (MP.isHost ? 'leave & close the table for everyone' : 'leave this table')
+      : 'game stays saved — reopening picks it back up';
+  }
   /* Return to last room: offered whenever this phone holds a saved
      table session and isn't sitting at a table right now — the seat
      (and the hosting, if it never handed over) is still waiting. */
@@ -1718,6 +1791,26 @@ $('restartBtn').addEventListener('click',function(){
   toast('Restarted — scores back to 0, fresh shuffle ♠');
 });
 $('setupBtn').addEventListener('click',function(){ backToStart(); toast('Pick your table size to start a new game.'); });
+/* Leave game — the plain way out of a game in progress, distinct from
+   "New table setup" above (which throws the current game away):
+   - in the tutorial it simply ends the practice hand;
+   - at a multiplayer table it runs the existing leave flow, exactly
+     like the lobby's Leave button — a guest leaves the table, and the
+     host's leave closes the table for everyone;
+   - in solo play it returns to the start screen WITHOUT clearing the
+     autosave, so the game stands exactly as it is and reopening the
+     app resumes it (loadSavedGame). backToStart() is deliberately not
+     used for the solo case: it wipes the save. */
+$('menuLeaveBtn').addEventListener('click',function(){
+  if(typeof TUT!=='undefined' && TUT){ exitTutorial(false); return; }
+  if(typeof MP!=='undefined' && MP && MP.active){ mpLeaveTable(); backToStart(); toast('You left the table.'); return; }
+  if(!G){ closeAll(); return; }
+  epoch++; G=null; setGameActive(false); closeAll();
+  $('gameScreen').classList.remove('on');
+  $('startScreen').classList.add('on');
+  renderScores();
+  toast('Game saved — it picks back up right where you left it when you come back ♠');
+});
 $('resultRestartBtn').addEventListener('click',function(){ var c=G?G.count:selectedCount; closeAll(); startGame(c); });
 $('resultBtn').addEventListener('click',function(){
   /* Multiplayer guests wait for the host to deal the next hand. */
@@ -1954,6 +2047,192 @@ $('reshuffleBtn').addEventListener('click',function(){
   toast('Reshuffled — brand-new game, scores back to 0 ♠');
 });
 $('readyBidBtn').addEventListener('click',function(){ startBidding(); });
+
+/* ================= Tutorial — a guided first hand =================
+   "Learn to play" on the start screen deals a short, fixed practice
+   hand (5 cards each instead of 13) and walks a brand-new player
+   through it with a gold guide bar above the table: what the game is,
+   counting the hand, bidding, following suit, spades as trump, how a
+   trick is won, and how the hand scores. The player bids and taps
+   cards for real — the normal engine runs the hand; only the deal is
+   scripted, and it is scripted so the teaching moments always happen:
+   Wanda leads a heart the player must follow, Earl holds no hearts
+   and trumps in with a spade on the very first trick, and on the
+   second trick Earl leads a club the player doesn't hold, so the
+   player gets a free choice — trump in, or throw a card off. The
+   practice hand is flagged G.tutorial: saveGame() skips it, so it can
+   never overwrite a real saved game, and leaving it (Skip tutorial,
+   or Menu → Leave game) simply drops it and returns to the start
+   screen. Normal play, the review pause and multiplayer are
+   untouched — tutRender() only ever fills the guide bar. */
+var TUT=null;
+function startTutorial(){
+  if(typeof MP!=='undefined' && MP && MP.active) return;
+  epoch++;
+  TUT={step:'intro', _shown:null, _txt:null, _scored:false};
+  var C=function(suit,rank){ return {suit:suit, rank:rank}; };
+  G={
+    count:4, players:[], dealer:0, teamScores:[0,0],
+    phase:'review', trick:[], current:1, leader:1, trickNo:1,
+    cardsPer:5, handNo:1, over:false, scoringMode:selectedScoring,
+    tutorial:true, dealId:makeDealId(), bidQueue:[1,2,3,0]
+  };
+  var hands=[
+    [C('s',14),C('s',13),C('h',9),C('h',7),C('d',4)],  /* you: A♠ K♠, two hearts, one diamond, no clubs */
+    [C('d',14),C('h',12),C('h',8),C('h',3),C('c',5)],  /* Wanda: leads her low heart on trick 1 */
+    [C('h',13),C('h',2),C('s',12),C('c',9),C('d',5)],  /* Nate, your partner: K♥ on trick 1 */
+    [C('s',6),C('d',12),C('d',10),C('c',8),C('c',2)]   /* Earl: no hearts — trumps trick 1, leads a club on trick 2 */
+  ];
+  for(var i=0;i<4;i++) G.players.push({name:playerNameFor(4,i), human:i===0, hand:hands[i], bid:null, tricks:0, score:0});
+  G.players.forEach(function(p){ sortHand(p.hand); });
+  setGameActive(true);
+  $('startScreen').classList.remove('on');
+  $('gameScreen').classList.add('on');
+  closeAll();
+  renderAll();
+  setMsg('Practice hand — follow the <b>gold guide</b> above the table. It walks you through every step.');
+}
+function exitTutorial(finished){
+  if(!TUT) return;
+  TUT=null;
+  refreshTutSkip();
+  var bar=$('tutBar'); if(bar) bar.hidden=true;
+  epoch++; G=null; setGameActive(false); closeAll();
+  $('gameScreen').classList.remove('on');
+  $('startScreen').classList.add('on');
+  renderScores();
+  toast(finished ? 'Tutorial complete — nice work! Pick a table above and play for real ♠'
+                 : 'Tutorial closed — tap Learn to play any time to run it again ♠');
+}
+function tutPlayText(){
+  if(G.phase==='trickEnd' && G.trick.length){
+    var wi=trickWinnerIdx(G.trick), w=G.trick[wi], led=G.trick[0].card.suit;
+    var wn=escHtml(G.players[w.p].name);
+    if(w.card.suit==='s' && led!=='s'){
+      return '<b>'+wn+'</b> takes the trick with the '+rankLabel(w.card.rank)+'♠. '+escHtml(G.players[G.trick[0].p].name)+' led '+suitOf(G.trick[0].card).name.toLowerCase()+' — but a <b>spade beats every other suit</b>, so even a small spade wins over a king. That is what "spades are trump" means.';
+    }
+    return '<b>'+wn+'</b> takes the trick with the '+rankLabel(w.card.rank)+suitOf(w.card).sym+' — the <b>highest card of the suit that was led</b> wins the trick.'+(w.p===0?' That\'s one of your team\'s tricks — and the winner leads the next trick, so it\'s your lead.':' The winner leads the next trick.');
+  }
+  if(G.phase!=='playing') return 'Watch the table — the winner of each trick leads the next one.';
+  if(G.current!==0) return 'Waiting on <b>'+escHtml(G.players[G.current].name)+'</b> — watch what everyone plays. The winner of each trick leads the next one.';
+  if(G.trick.length===0){
+    return 'Your lead — tap any highlighted card to play it. A low card from a suit where you have plenty is a safe start. And remember: in this game <b>spades can be led at any time</b>, right from the first trick.';
+  }
+  var ledCard=G.trick[0].card, ls=suitOf(ledCard);
+  var leaderName=escHtml(G.players[G.trick[0].p].name);
+  var mine=G.players[0].hand.filter(function(c){ return c.suit===ledCard.suit; });
+  if(mine.length){
+    return '<b>'+leaderName+'</b> led '+ls.name.toLowerCase()+' ('+ls.sym+'). If you hold the suit that was led, <b>you must follow it</b> — tap one of your '+ls.name.toLowerCase()+'. Your other cards are greyed out: they can\'t be played on this trick.';
+  }
+  return '<b>'+leaderName+'</b> led '+ls.name.toLowerCase()+' ('+ls.sym+') — and you hold none, so you can\'t follow suit. Now anything goes: tap a <b>spade</b> to trump in and take the trick, or throw away a low card you don\'t need.';
+}
+function tutRender(){
+  var bar=$('tutBar');
+  refreshTutSkip();
+  if(!TUT){ if(bar) bar.hidden=true; return; }
+  /* If the table was replaced by a normal game (Restart, New table
+     setup), the tutorial is simply over — tidy the bar away. */
+  if(!G || !G.tutorial){ TUT=null; if(bar) bar.hidden=true; return; }
+  if(bar) bar.hidden=false;
+  var rsb=$('reshuffleBtn'); if(rsb) rsb.style.display='none';
+  /* Steps advance with the game itself: the first two are read at the
+     player's pace (Next buttons), the rest follow the phases. */
+  var step=TUT.step;
+  if(G.phase==='bidding'){ if(step!=='yourbid') step='bid'; }
+  else if(G.phase==='playing' || G.phase==='trickEnd'){ step='play'; }
+  else if(G.phase==='scoring'){ step='scoring'; }
+  TUT.step=step;
+  var label=$('tutStepLabel'), txt=$('tutText'), act=$('tutActions');
+  var names=G.players.map(function(p){ return escHtml(p.name); });
+  var html=null, lbl=null;
+  if(step==='intro'){
+    lbl='Learn to play · 1 of 5 — the game';
+    html='Welcome! <b>Spades</b> is a card game played in <b>tricks</b>: each round, everyone plays one card and the best card takes the trick. You and <b>'+names[2]+'</b> are a team, against '+names[1]+' and '+names[3]+'. Before anyone plays, everyone <b>bids</b> — guesses — how many tricks they\'ll win, and your team only scores if you make your bid. <b>Spades are trump</b>: a spade beats every other suit. First team to <b>35 points</b> wins. This practice hand is short — 5 cards instead of 13 — and this guide walks you through it. Leave any time with <b>Skip tutorial</b>, top right.';
+  } else if(step==='count'){
+    lbl='Learn to play · 2 of 5 — your hand';
+    var counts={c:0,d:0,h:0,s:0};
+    G.players[0].hand.forEach(function(c){ counts[c.suit]++; });
+    html='These are your cards, below. You hold <b>'+counts.s+' spades — the A♠ and K♠</b>, the two strongest cards in the deck — plus '+counts.h+' hearts and '+counts.d+' diamond, and <b>no clubs at all</b>. Aces and high spades are tricks you can count on, and counting them is how you\'ll pick your bid in a moment. (Having none of a suit matters too — you\'ll see why.)';
+  } else if(step==='ready'){
+    lbl='Learn to play · 3 of 5 — bidding';
+    html='Happy with your hand? Tap the big gold <b>Ready — make my bid</b> button under your cards to start the bidding. In every game your cards wait like this for as long as you want — there is never a timer.';
+  } else if(step==='bid'){
+    lbl='Learn to play · 3 of 5 — bidding';
+    html='Bidding! Everyone names how many tricks they think they\'ll win — watch the bids land under each name. '+names[1]+', '+names[2]+' and '+names[3]+' bid first, then the bid sheet opens for you. Your bid <b>adds to '+names[2]+'\'s</b>: the team has to win that many tricks together.';
+  } else if(step==='yourbid'){
+    lbl='Learn to play · 3 of 5 — your bid';
+    html='Your turn to bid — the sheet on screen walks you through this one.';
+  } else if(step==='play'){
+    lbl='Learn to play · 4 of 5 — playing the hand';
+    html=tutPlayText();
+  } else if(step==='scoring'){
+    lbl='Learn to play · 5 of 5 — scoring';
+    /* The guide bar carries the hand result — the usual result sheet
+       stays away (reshowResultIfScoring is tutorial-aware too). */
+    $('resultOverlay').classList.remove('on');
+    if(!TUT._scored){
+      TUT._scored=true;
+      var expl = scoringMode()==='bid'
+        ? 'In <b>Bid = points</b> scoring, a team that makes its bid scores exactly the bid — extra tricks add nothing — and a team that misses <b>loses</b> its bid. (The other scoring choice, <b>Standard</b>, pays 2 per trick bid plus 1 per extra trick.) A <b>Nil</b> bid pays +10 if you take no tricks at all, −10 if you take any.'
+        : 'In <b>Standard</b> scoring, making your bid pays 2 points per trick bid plus 1 per extra trick, and missing it loses 1 per trick bid. (The other scoring choice, <b>Bid = points</b>, scores exactly the bid when you make it.) A <b>Nil</b> bid pays +10 if you take no tricks at all, −10 if you take any.';
+      txt.innerHTML='<b>That\'s the hand!</b> '+expl+'<div style="margin-top:6px">'+$('resultBody').innerHTML+'</div><p style="margin:10px 0 0">First team to <b>35 points</b> wins the game. In a real game you\'d tap <b>Next deal</b> now — same table, same scores, a fresh shuffle every hand. That\'s Spades!</p>';
+      TUT._txt='__scoring__';
+      act.innerHTML='';
+      var fin=document.createElement('button');
+      fin.className='tut-next'; fin.type='button';
+      fin.textContent='✓ Finish — back to the start screen';
+      fin.addEventListener('click',function(){ exitTutorial(true); });
+      act.appendChild(fin);
+      TUT._shown='scoring';
+    }
+    if(label) label.textContent=lbl;
+    return;
+  }
+  if(label && lbl) label.textContent=lbl;
+  if(html!==null && html!==TUT._txt){ txt.innerHTML=html; TUT._txt=html; }
+  if(TUT._shown!==step){
+    TUT._shown=step;
+    act.innerHTML='';
+    if(step==='intro' || step==='count'){
+      var nx=document.createElement('button');
+      nx.className='tut-next'; nx.type='button';
+      nx.textContent = step==='intro' ? 'Next — look at your hand →' : 'Next — make your bid →';
+      nx.addEventListener('click',function(){
+        if(!TUT) return;
+        TUT.step = step==='intro' ? 'count' : 'ready';
+        TUT._shown=null; TUT._txt=null;
+        tutRender();
+      });
+      act.appendChild(nx);
+    }
+  }
+}
+$('learnBtn1').addEventListener('click',startTutorial);
+$('tutExitBtn').addEventListener('click',function(){ exitTutorial(false); });
+/* Skip tutorial on overlay sheets: the bid sheet (and any other sheet
+   opened mid-tutorial — Menu, How to play, the deck picker…) covers
+   the guide bar, so its Skip button is out of reach exactly when the
+   player may want out. Every sheet therefore carries its own
+   "Skip tutorial ✕" control that exits the tutorial exactly like the
+   guide bar's button. The bid sheet's is in its markup above; the
+   rest are added here so no sheet can ever trap the tutorial. */
+document.querySelectorAll('.overlay .sheet').forEach(function(sheet){
+  if(sheet.querySelector('.tut-skip-btn')) return;
+  var b=document.createElement('button');
+  b.type='button'; b.className='tut-skip-btn'; b.style.display='none';
+  b.textContent='Skip tutorial ✕';
+  sheet.appendChild(b);
+});
+document.querySelectorAll('.tut-skip-btn').forEach(function(b){
+  b.addEventListener('click',function(){ exitTutorial(false); });
+});
+/* The skip controls exist only while the tutorial is running. Called
+   from tutRender (which renderAll drives) and from exitTutorial's
+   aftermath via renderScores-time renders — cheap and idempotent. */
+function refreshTutSkip(){
+  var on=!!TUT;
+  document.querySelectorAll('.tut-skip-btn').forEach(function(b){ b.style.display=on?'':'none'; });
+}
 updateWakeUI();
 renderScores();
 /* Restore remembered settings, then pick up a saved game if there is one.
@@ -2036,7 +2315,18 @@ var MP={
      copy on its own phone — so a replaced player's phone can never
      walk back into the seat on a refresh or a reconnect and push
      the computer out again. */
-  replaced:{}, _replacedWatching:false, _replacedNotice:false, _lastAppliedKey:''
+  replaced:{}, _replacedWatching:false, _replacedNotice:false, _lastAppliedKey:'',
+  /* Nudge (turn reminder): whose turn it is on this phone and since
+     when (_turnKey/_turnSince), the turn this phone has already
+     nudged (_nudgedKey) or been auto-reminded about (_autoNudgeKey),
+     the turn the "Your turn" banner belongs to (_bannerKey), the
+     last relayed nudge this phone acted on (_nudgeSeenId), the
+     host's outgoing relay carried in the public state (_nudgeRelay),
+     and the last public player list a guest saw — the only place a
+     guest can tell which seats are human (_pubPlayers). */
+  _turnKey:null, _turnSince:0, _nudgedKey:null, _autoNudgeKey:null,
+  _bannerKey:null, _nudgeSeenId:null, _nudgeRelay:null, _pubPlayers:null,
+  _nudgeUiKey:null
 };
 function mpMyName(){ return playerNameFor(selectedCount,0); }
 /* Seat maths: the game engine always sees the local player at index 0,
@@ -2738,6 +3028,7 @@ function mpSetupPresence(){
     MP._uiTimer=setInterval(function(){
       if(!MP.active) return;
       mpRenderPresenceUI();
+      nudgeTick();
       /* Host self-heal: a table this phone drives that is stuck in
          "playing" with no cards anywhere (a hand that ended while
          hosting changed hands) settles the hand, so the next one
@@ -2854,6 +3145,143 @@ function mpRenderPresenceUI(){
   }
   if($('lobbyOverlay').classList.contains('on')) mpRenderLobby();
 }
+/* ================= Nudge — the turn reminder =================
+   Multiplayer only. When a human player's turn runs 30 seconds with
+   no card played, two things happen:
+   - on the waiting player's own phone, a banner — "Your turn —
+     everyone's waiting" — with a chime. Purely local: their phone
+     knows it is their turn and how long it has been. It clears the
+     moment they play or the turn moves on.
+   - on every other seated human's phone, a Nudge button appears
+     under the waiting player's seat. Tapping it (once per turn —
+     the button then reads "Nudged ✓" until the next turn) sends the
+     same banner + chime to that player, and fires a POST to
+     /api/nudge-notify so they also get a push if their app is closed.
+   Delivery to an open app rides the rails the room already has — no
+   new database nodes, so no rules change: a guest's nudge travels as
+   an intent on their own seat (the host reads those already), the
+   host records it as a relay in the public state it already
+   publishes, and the target's phone acts on the relay when it sees
+   its own uid named. A nudge never plays a card and never touches
+   the turn; the host's 60-second Replace-with-AI is separate and
+   unchanged. */
+var NUDGE_AFTER_MS=30000;
+function sndNudge(){
+  try{ beep(880,0.1,0.06); setTimeout(function(){ beep(1318,0.13,0.06); },130); }catch(e){}
+}
+function nudgeTurnKey(){
+  if(!G) return null;
+  return G.handNo+'-'+G.trickNo+'-'+G.trick.length+'-'+G.current+'-'+G.phase;
+}
+/* The uid seated at a view seat, or null for a computer seat. The
+   host's engine carries uids directly; a guest reads them off the
+   last public player list (the mirror's own players carry none). */
+function nudgeSeatUid(viewIdx){
+  if(!MP.active || !G || !G.players[viewIdx]) return null;
+  if(G.players[viewIdx].uid) return G.players[viewIdx].uid;
+  if(MP._pubPlayers){
+    var src=MP._pubPlayers[String(mpViewToAbs(viewIdx))];
+    if(src && src.uid) return src.uid;
+  }
+  return null;
+}
+/* Track whose turn it is and since when. Called at the top of every
+   renderAll and on the multiplayer UI tick, so the clock survives
+   re-renders and starts fresh the moment the turn moves. */
+function nudgeObserve(){
+  var key=(MP.active && G && G.phase==='playing') ? nudgeTurnKey() : null;
+  if(key!==MP._turnKey){
+    MP._turnKey=key;
+    MP._turnSince=key ? Date.now() : 0;
+    MP._nudgeUiKey=null;
+    if(MP._bannerKey && MP._bannerKey!==key) nudgeHideBanner();
+    if(!key && MP._bannerKey) nudgeHideBanner();
+  }
+}
+function nudgeShowBanner(key){
+  var b=$('nudgeBanner'); if(b) b.hidden=false;
+  MP._bannerKey=key || MP._turnKey || 'push';
+  sndNudge();
+}
+function nudgeHideBanner(){
+  MP._bannerKey=null;
+  var b=$('nudgeBanner'); if(b) b.hidden=true;
+}
+function nudgeReset(){
+  MP._turnKey=null; MP._turnSince=0; MP._nudgedKey=null; MP._autoNudgeKey=null;
+  MP._nudgeSeenId=null; MP._nudgeRelay=null; MP._pubPlayers=null; MP._nudgeUiKey=null;
+  nudgeHideBanner();
+}
+/* Runs on the multiplayer UI tick (every few seconds while seated):
+   fires the waiting player's own reminder once their turn passes 30
+   seconds, and makes sure everyone else's Nudge button is rendered. */
+function nudgeTick(){
+  if(!MP.active || !G) return;
+  nudgeObserve();
+  if(!MP._turnKey || G.phase!=='playing') return;
+  if(Date.now()-MP._turnSince < NUDGE_AFTER_MS) return;
+  var key=MP._turnKey;
+  if(G.current===0){
+    if(MP._autoNudgeKey!==key){ MP._autoNudgeKey=key; nudgeShowBanner(key); }
+  } else if(MP._nudgeUiKey!==key){
+    MP._nudgeUiKey=key;
+    if($('gameScreen').classList.contains('on')) renderAll();
+  }
+}
+/* The button rendered under a seat's name (see renderAll): only for
+   the seat whose turn it is, only after 30 seconds, only when that
+   seat is a human, and never on the waiting player's own phone or
+   in solo play. After a tap it stays as "Nudged ✓" for that turn. */
+function nudgeButtonFor(viewIdx){
+  if(!MP.active || !G || G.phase!=='playing') return null;
+  if(viewIdx===0 || G.current!==viewIdx) return null;
+  if(!MP._turnKey || Date.now()-MP._turnSince < NUDGE_AFTER_MS) return null;
+  if(!nudgeSeatUid(viewIdx)) return null; /* AI seats never get one */
+  var btn=document.createElement('button');
+  btn.type='button';
+  if(MP._nudgedKey===MP._turnKey){
+    btn.className='nudge-btn sent'; btn.textContent='Nudged ✓'; btn.disabled=true;
+  } else {
+    btn.className='nudge-btn'; btn.textContent='👋 Nudge';
+    btn.addEventListener('click', function(){ mpSendNudge(viewIdx); });
+  }
+  return btn;
+}
+/* Fire-and-forget: ask the server to push the waiting player, for
+   when their app is closed. Never blocks, never shows an error —
+   on copies of the game where /api/nudge-notify doesn't exist the
+   POST simply fails in silence, like the other notify calls. */
+function mpNotifyNudge(toUid){
+  try{
+    if(!MP.code || !MP.uid || !toUid) return;
+    fetch('/api/nudge-notify', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ room:MP.code, fromUid:MP.uid, toUid:toUid })
+    }).catch(function(){});
+  }catch(e){}
+}
+function mpSendNudge(viewIdx){
+  if(!MP.active || !G || MP._nudgedKey===MP._turnKey) return;
+  var toUid=nudgeSeatUid(viewIdx);
+  if(!toUid) return;
+  MP._nudgedKey=MP._turnKey;
+  mpNotifyNudge(toUid);
+  if(MP.isHost){
+    /* The host publishes the relay itself; the target's phone picks
+       it out of the public state (and the host is never the target
+       here — you can't nudge your own seat). */
+    MP._nudgeRelay={ id:'n'+Date.now()+'-'+MP.uid, toUid:toUid, fromUid:MP.uid, fromName:mpMyName(), at:Date.now() };
+    mpHostSync();
+  } else {
+    /* A guest's nudge rides their seat's intent node to the host,
+       which relays it in the public state (see mpApplyIntent). */
+    mpSendIntent({ type:'nudge', toSeat:mpViewToAbs(viewIdx) });
+  }
+  renderAll(); /* the button flips to "Nudged ✓" */
+  toast('Nudge sent to '+(G.players[viewIdx] ? G.players[viewIdx].name : 'the waiting player')+' 👋');
+}
+
 /* ---- Replaced seats: the durable record of Replace with AI ----
    Handing an away seat to the computer used to live only in the
    host's running game: the seat's room entry was removed, but the
@@ -3304,6 +3732,13 @@ function pushInitMessaging(){
     pushMessaging.onMessage(function(payload){
       var data=(payload && payload.data)||{};
       var note=(payload && payload.notification)||{};
+      if(data.type==='nudge'){
+        /* A nudge push that arrives while the app is open shows the
+           same "Your turn" banner + chime as an in-game nudge (the
+           banner carries its own chime, so no extra beep below). */
+        if(typeof nudgeShowBanner==='function') nudgeShowBanner(null);
+        return;
+      }
       if(data.type==='start'){
         toast((cleanName(data.hostName||'')||'The host')+' started the game ♠');
       }else{
@@ -4239,6 +4674,10 @@ function mpPublicState(){
     pub.declinedUid=MP.declineNote.uid;
     pub.declinedAt=MP.declineNote.at;
   }
+  /* A nudge relay rides here too, briefly: the target's phone shows
+     the "Your turn" banner + chime when it sees its own uid named
+     (see mpApplyPublicNow). It changes nothing about the game. */
+  if(MP._nudgeRelay && (Date.now()-MP._nudgeRelay.at)<120000) pub.nudge=MP._nudgeRelay;
   return pub;
 }
 function mpHostSync(){
@@ -4361,6 +4800,22 @@ function mpApplyIntent(absSeat, intent){
   var seat=mpAbsToView(absSeat);
   var p=G.players[seat];
   if(!p || !p.remote) return; /* only friends' phones may move their seats */
+  if(intent.type==='nudge'){
+    /* A nudge is not a move: it never plays a card and never changes
+       the turn. The host just relays it in the public state, and —
+       when the host is the one being waited on — shows the banner
+       on this phone too. Only a nudge naming the seat whose turn it
+       actually is counts. */
+    var tAbs=parseInt(intent.toSeat,10);
+    if(isNaN(tAbs)) return;
+    var tView=mpAbsToView(tAbs);
+    var tp=G.players[tView];
+    if(G.phase!=='playing' || G.current!==tView || !tp || !tp.uid) return;
+    MP._nudgeRelay={ id:intent.id||('n'+Date.now()), toUid:tp.uid, fromUid:p.uid||null, fromName:p.name, at:Date.now() };
+    if(tView===0) nudgeShowBanner(MP._turnKey);
+    mpHostSync();
+    return;
+  }
   if(intent.type==='bid'){
     if(G.phase!=='bidding' || G.current!==seat || p.bid!==null) return;
     var bv=parseInt(intent.value,10);
@@ -4538,6 +4993,15 @@ function mpApplyPublicNow(pub){
      the deal before still counted as sent, tapping Ready for THIS deal
      would do nothing and the review pause would be gone for this guest. */
   if(pub.dealId && MP._readyDealId!==pub.dealId){ MP._readyDealId=pub.dealId; MP._readySent=false; }
+  /* Nudge relay: if the host published a nudge naming me, show the
+     banner + chime — once per nudge (the relay rides the public
+     state for a couple of minutes, so dedupe by its id). The public
+     player list is also kept for telling human seats from AI ones. */
+  MP._pubPlayers=pub.players||null;
+  if(pub.nudge && pub.nudge.toUid===MP.uid && pub.nudge.id && pub.nudge.id!==MP._nudgeSeenId){
+    MP._nudgeSeenId=pub.nudge.id;
+    nudgeShowBanner(null);
+  }
   setGameActive(true);
   $('startScreen').classList.remove('on');
   $('gameScreen').classList.add('on');
@@ -4626,6 +5090,7 @@ function mpLeaveTable(){
   MP._pendingPub=null; MP._ft=null; MP._lastTrick=null;
   mpSetCancelReqVisible(false);
   mpReadyListening=false; mpIntentsListening=false;
+  nudgeReset();
   var bar=$('mpBar'); if(bar) bar.hidden=true;
 }
 
@@ -4690,6 +5155,7 @@ function mpStepOut(){
   MP._pendingPub=null; MP._ft=null; MP._lastTrick=null;
   mpSetCancelReqVisible(false);
   mpReadyListening=false; mpIntentsListening=false;
+  nudgeReset();
   var bar=$('mpBar'); if(bar) bar.hidden=true;
   return code;
 }
