@@ -129,7 +129,11 @@ body:has(#resultOverlay.on) #menuBtn{position:relative;z-index:50}
 .tut-step{font-family:Verdana,sans-serif;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-soft);font-weight:bold}
 .tut-exit{background:transparent;border:1px solid rgba(255,255,255,.4);color:var(--text);border-radius:999px;padding:5px 13px;font-size:13px;font-family:Verdana,sans-serif;min-height:2rem;flex:none}
 .tut-exit:active{transform:scale(.96)}
-.tut-text{line-height:1.55;font-size:15.5px}
+/* Guide text swaps are instant replacements, never a fade: a
+   cross-fade leaves the old and new lines blended and both
+   unreadable mid-swap, which is how the text changes read on the
+   player's phone while the other players' cards were landing. */
+.tut-text{line-height:1.55;font-size:15.5px;transition:none !important;animation:none !important}
 .tut-text b{color:var(--gold-soft)}
 .tut-actions{margin-top:11px}
 .tut-next{display:block;width:100%;background:var(--gold);color:#231a02;border:none;border-radius:12px;padding:12px 18px;font-size:16px;font-weight:bold}
@@ -2157,7 +2161,22 @@ function tutPlayText(){
     return '<b>'+wn+'</b> takes the trick with the '+rankLabel(w.card.rank)+suitOf(w.card).sym+' — the <b>highest card of the suit that was led</b> wins the trick.'+(w.p===0?' That\'s one of your team\'s tricks — and the winner leads the next trick, so it\'s your lead.':' The winner leads the next trick.');
   }
   if(G.phase!=='playing') return 'Watch the table — the winner of each trick leads the next one.';
-  if(G.current!==0) return 'Waiting on <b>'+escHtml(G.players[G.current].name)+'</b> — watch what everyone plays. The winner of each trick leads the next one.';
+  if(G.current!==0){
+    /* While the other players are playing, the guide text is FROZEN:
+       this one line covers every AI turn of every trick, word for
+       word, so tutRender's _txt check renders it once and never
+       touches the text again while the cards land. It used to name
+       whoever was about to play ("Waiting on Wanda…"), and since an
+       AI card lands every 780 ms, each new line replaced the last in
+       about a second — the rush the player kept reporting, even
+       after the finished-trick explanations got their Next hold.
+       The text now changes only at the two moments that carry new
+       information for the player: when it becomes their turn (the
+       follow-suit guidance below, which waits for their card tap)
+       and when the trick completes (the explanation at the top of
+       this function, which waits for Next). */
+    return 'The other players are playing this trick out — <b>watch the cards as they land</b> on the table: who follows the suit that was led, who can\'t and throws something off, and whether anyone trumps in with a spade. This note stays right here until it\'s <b>your turn</b> or the trick is decided.';
+  }
   if(G.trick.length===0){
     return 'Your lead — tap any highlighted card to play it. A low card from a suit where you have plenty is a safe start. And remember: in this game <b>spades can be led at any time</b>, right from the first trick.';
   }
@@ -2183,7 +2202,9 @@ function tutRender(){
      the bidding intro, which holds the whole bidding round for a Next
      tap (see nextBid), and each finished trick's explanation, which
      also waits for a Next tap (see the play-step block at the bottom
-     of this function). */
+     of this function). Within a trick, the play-step text is frozen
+     while the AI players play (see tutPlayText) — it changes only
+     when it becomes the player's turn or the trick completes. */
   var step=TUT.step;
   if(G.phase==='bidding'){ if(step!=='yourbid') step='bid'; }
   else if(G.phase==='playing' || G.phase==='trickEnd'){ step='play'; }
@@ -2278,7 +2299,12 @@ function tutRender(){
      in the tutorial), so the explanation of who took the trick and
      why can be read at the player's own pace instead of vanishing
      when the cards are swept away. _nextFor keys the button to the
-     trick it belongs to, so re-renders never stack duplicates. */
+     trick it belongs to, so re-renders never stack duplicates.
+     Within a trick there is deliberately NO button and NO new text
+     while the AI players play: tutPlayText returns one frozen line
+     for every AI turn, so nothing in the guide bar changes from one
+     AI card to the next — the text only moves when it becomes the
+     player's turn or when the trick completes and this hold begins. */
   if(step==='play'){
     if(G.phase==='trickEnd' && G.trick.length){
       if(TUT._nextFor!==G.trickNo){
