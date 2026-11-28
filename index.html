@@ -1497,7 +1497,16 @@ function playCard(pIdx, card){
     /* Hold the completed trick on the table — all four cards face-up
        in front of their players, winner highlighted — long enough for
        everyone to take it in before the cards are swept away. */
-    setTimeout(function(){ if(myEpoch===epoch) finishTrick(); }, 3000);
+    setTimeout(function(){
+      if(myEpoch!==epoch) return;
+      /* Tutorial: the finished trick stays on the table — and the guide
+         bar's explanation of who took it and why stays with it — until
+         the player taps Next in the guide bar (tutRender wires that
+         button to finishTrick). Auto-gathering after 3 seconds swept
+         the explanation away before anyone could finish reading it. */
+      if(G && G.tutorial && typeof TUT!=='undefined' && TUT) return;
+      finishTrick();
+    }, 3000);
   } else {
     G.current=(pIdx+1)%G.count;
     renderAll(); scheduleAI();
@@ -2080,7 +2089,7 @@ var TUT=null;
 function startTutorial(){
   if(typeof MP!=='undefined' && MP && MP.active) return;
   epoch++;
-  TUT={step:'intro', _shown:null, _txt:null, _scored:false};
+  TUT={step:'intro', _shown:null, _txt:null, _scored:false, _nextFor:null};
   var C=function(suit,rank){ return {suit:suit, rank:rank}; };
   G={
     count:4, players:[], dealer:0, teamScores:[0,0],
@@ -2147,7 +2156,9 @@ function tutRender(){
   if(bar) bar.hidden=false;
   var rsb=$('reshuffleBtn'); if(rsb) rsb.style.display='none';
   /* Steps advance with the game itself: the first two are read at the
-     player's pace (Next buttons), the rest follow the phases. */
+     player's pace (Next buttons), the rest follow the phases — except
+     each finished trick's explanation, which also waits for a Next
+     tap (see the play-step block at the bottom of this function). */
   var step=TUT.step;
   if(G.phase==='bidding'){ if(step!=='yourbid') step='bid'; }
   else if(G.phase==='playing' || G.phase==='trickEnd'){ step='play'; }
@@ -2215,6 +2226,34 @@ function tutRender(){
         tutRender();
       });
       act.appendChild(nx);
+    }
+  }
+  /* Trick results are explained, then held for a Next tap: while a
+     finished trick sits on the table, the guide bar carries a Next
+     button and the trick waits (playCard's gather timer defers to it
+     in the tutorial), so the explanation of who took the trick and
+     why can be read at the player's own pace instead of vanishing
+     when the cards are swept away. _nextFor keys the button to the
+     trick it belongs to, so re-renders never stack duplicates. */
+  if(step==='play'){
+    if(G.phase==='trickEnd' && G.trick.length){
+      if(TUT._nextFor!==G.trickNo){
+        TUT._nextFor=G.trickNo;
+        act.innerHTML='';
+        var nb=document.createElement('button');
+        nb.className='tut-next'; nb.type='button';
+        nb.textContent='Next →';
+        nb.addEventListener('click',function(){
+          if(!TUT || !G || G.phase!=='trickEnd') return;
+          /* _nextFor stays set through the gather: the render it
+             triggers sees play resume and clears the button itself. */
+          finishTrick();
+        });
+        act.appendChild(nb);
+      }
+    } else if(TUT._nextFor!==null && TUT._nextFor!==undefined){
+      TUT._nextFor=null;
+      act.innerHTML='';
     }
   }
 }
