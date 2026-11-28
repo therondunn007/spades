@@ -1695,7 +1695,18 @@ function renderAll(){
   if(rb){
     var inReview = G.phase==='review';
     rb.hidden = !inReview;
-    if(inReview) $('reviewSummary').textContent = handSummaryText();
+    if(inReview){
+      $('reviewSummary').textContent = handSummaryText();
+      /* Multiplayer guest whose cards for this deal have not reached
+         this phone yet (the public state and the private hand are
+         separate room writes and can arrive out of order): say the
+         cards are on their way instead of counting a hand that isn't
+         here — "You have 0 cards". The hand update re-renders this
+         with the real count, and the bid sheet itself waits for the
+         hand before opening (see mpApplyPublicNow). */
+      if(typeof MP!=='undefined' && MP && MP.active && !MP.isHost && G.players[0].hand.length<G.cardsPer)
+        $('reviewSummary').textContent='Your cards are still on their way to this phone — they\'ll appear below in a moment, and your bid won\'t be asked for until they\'re here.';
+    }
   }
   /* Autosave: every render reflects the latest state, so the game is
      always saved exactly as it stands. */
@@ -5009,13 +5020,35 @@ function mpApplyPublicNow(pub){
   renderAll();
   mpRenderPresenceUI();
   if(pub.msg) setMsg(mpSanitizeHtml(pub.msg));
-  /* My bid: open the bid sheet when the room says it's my turn to bid. */
-  if(pub.phase==='bidding' && pub.current===mySeat && G.players[0].bid===null){
-    var key=pub.handNo+'-'+pub.trickNo+'-'+Object.keys(MP._processedIntents).length+'-'+pub.current;
-    if(MP._bidShownKey!==pub.handNo+'-bid-'+mySeat || !$('bidOverlay').classList.contains('on')){
+  /* My bid: open the bid sheet when the room says it's my turn to bid —
+     but only once this deal's cards have actually reached this phone.
+     The public state and my private hand are separate room writes, and
+     the public one can win the race at the start of a hand: the sheet
+     used to open over a hand that wasn't here yet ("You have 0 cards"),
+     and since the sheet covers the table, the cards that arrived a
+     moment later stayed hidden behind it — the screen never recovered
+     until the player left the table and came back. So while the hand
+     is still in flight the sheet stays closed and the table says why;
+     the hand listener re-applies this same state the moment the cards
+     land (its apply key includes the cards, so it is never deduped
+     away), renderAll above has already drawn them, and the sheet then
+     opens over the real hand. No card is played before bidding ends,
+     so a dealt hand holds exactly cardsPer cards — anything less is a
+     hand that hasn't arrived. If the sheet is somehow already open
+     with a different hand under it, it is rebuilt so its card count
+     matches the cards now on the table. */
+  var myBidTurn = pub.phase==='bidding' && pub.current===mySeat && G.players[0].bid===null;
+  var handIn = MP.myCards.length >= G.cardsPer;
+  if(myBidTurn && handIn){
+    if(MP._bidShownKey!==pub.handNo+'-bid-'+mySeat || !$('bidOverlay').classList.contains('on') || MP._bidHandCount!==MP.myCards.length){
       MP._bidShownKey=pub.handNo+'-bid-'+mySeat;
+      MP._bidHandCount=MP.myCards.length;
       showBidUI();
     }
+  } else if(myBidTurn){
+    if($('bidOverlay').classList.contains('on')) $('bidOverlay').classList.remove('on');
+    MP._bidShownKey='';
+    setMsg('Hand '+pub.handNo+' — it\'s <b>your bid</b>, but your cards are still on their way to this phone. They\'ll show up in a moment — <b>no need to leave the table</b>.');
   } else if(pub.phase!=='bidding' && $('bidOverlay').classList.contains('on')){
     $('bidOverlay').classList.remove('on');
     MP._bidShownKey='';
