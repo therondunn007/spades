@@ -1489,6 +1489,16 @@ function scheduleAI(){
   var myEpoch=epoch, idx=G.current;
   setTimeout(function(){
     if(myEpoch!==epoch||!G||G.phase!=='playing'||G.current!==idx) return;
+    /* Tutorial: re-check the lead hold at fire time, not only when
+       this timer was scheduled — a timer set before the hold engaged
+       (or by any path that skipped the gate above) must not be the
+       thing that lands a computer lead the player never released.
+       The hold is simply re-asserted and the lead waits for the
+       guide bar's Next tap, however long that takes. */
+    if(G.tutorial && typeof TUT!=='undefined' && TUT && G.trick.length===0 && TUT._leadDone!==G.trickNo){
+      if(TUT._leadHold!==G.trickNo){ TUT._leadHold=G.trickNo; renderAll(); }
+      return;
+    }
     playCard(idx, aiPick(idx));
   }, 780);
 }
@@ -1500,6 +1510,19 @@ function legalCards(pIdx){
   return follow.length? follow : p.hand.slice();
 }
 function playCard(pIdx, card){
+  /* Tutorial choke point: a computer LEAD can never land on its own.
+     Whatever path asks for it — the AI timer, a stray re-schedule,
+     anything — an unreleased computer lead in the practice hand is
+     turned into the lead hold instead: the watch note and its Next
+     button stay up until the player taps (see tutRender). Mid-trick
+     computer plays are not leads (the trick is not empty) and the
+     player's own cards are theirs to play, so both pass straight
+     through; regular games carry no tutorial flag, so this guard can
+     only ever fire inside the practice hand. */
+  if(G && G.tutorial && typeof TUT!=='undefined' && TUT && pIdx!==0 && G.phase==='playing' && G.trick.length===0 && TUT._leadDone!==G.trickNo){
+    if(TUT._leadHold!==G.trickNo){ TUT._leadHold=G.trickNo; renderAll(); }
+    return;
+  }
   /* Multiplayer guest: playing a card is a write to the room; the host's
      table applies it and every phone re-renders from the room. */
   if(typeof MP!=='undefined' && MP && MP.active && !MP.isHost){
@@ -2361,8 +2384,9 @@ function tutRender(){
      why can be read at the player's own pace instead of vanishing
      when the cards are swept away. _nextFor keys the button to the
      trick it belongs to, so re-renders never stack duplicates.
-     A fresh trick is held the same way at its start: while
-     scheduleAI's lead hold names this trick, the watch note above
+     A fresh trick is held the same way at its start: while the
+     lead hold derived below names this trick (empty table, a
+     computer to act, lead not yet released), the watch note above
      is the text to read and a Next button (keyed by _leadBtnFor)
      releases the lead — the note and the table's centre line both
      stay put until that tap, however quickly the player's own turn
@@ -2373,6 +2397,16 @@ function tutRender(){
      AI card to the next — the text only moves when it becomes the
      player's turn or when the trick completes and this hold begins. */
   if(step==='play'){
+    /* A computer lead is held whenever the table is empty, a computer
+       player is to act, and this trick's lead has not been released
+       by a Next tap. The hold is DERIVED from the table state here —
+       not only recorded by scheduleAI when it happens to run — so
+       every render that finds the table in this state shows the
+       watch note together with its Next button, whichever code path
+       produced the render, and the button is therefore always on
+       screen for exactly as long as the lead is being held. */
+    var leadHeld = G.phase==='playing' && G.trick.length===0 && G.current!==0 && TUT._leadDone!==G.trickNo;
+    if(leadHeld && TUT._leadHold!==G.trickNo) TUT._leadHold=G.trickNo;
     if(G.phase==='trickEnd' && G.trick.length){
       if(TUT._nextFor!==G.trickNo){
         TUT._nextFor=G.trickNo;
@@ -2388,7 +2422,7 @@ function tutRender(){
         });
         act.appendChild(nb);
       }
-    } else if(G.phase==='playing' && TUT._leadHold!==null && TUT._leadHold!==undefined){
+    } else if(leadHeld){
       if(TUT._leadBtnFor!==G.trickNo){
         TUT._leadBtnFor=G.trickNo;
         act.innerHTML='';
@@ -2396,7 +2430,7 @@ function tutRender(){
         lb.className='tut-next'; lb.type='button';
         lb.textContent='Next →';
         lb.addEventListener('click',function(){
-          if(!TUT || !G || G.phase!=='playing' || TUT._leadHold===null || TUT._leadHold===undefined) return;
+          if(!TUT || !G || G.phase!=='playing' || G.trick.length!==0 || TUT._leadDone===G.trickNo) return;
           /* Mark this trick's lead released BEFORE re-rendering and
              re-scheduling, so scheduleAI plays the lead instead of
              holding the same trick again. */
