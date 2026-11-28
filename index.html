@@ -49,6 +49,13 @@ button{font-family:inherit;cursor:pointer}
 .chip b{color:var(--gold-soft)}
 .icon-btn{background:rgba(0,0,0,.35);color:var(--text);border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:8px 14px;font-size:15px}
 .icon-btn:active{transform:scale(.97)}
+/* While the hand-scores sheet is up it covers the whole screen,
+   Menu button included — float the button above the sheet so the
+   Menu (and its Next deal entry) stays reachable while a scored
+   hand waits. The sheet itself is untouched: opening the Menu
+   hides it via closeAll() as usual, and closing the Menu brings
+   it straight back via reshowResultIfScoring(). */
+body:has(#resultOverlay.on) #menuBtn{position:relative;z-index:50}
 
 /* ---------- Score strip ---------- */
 .scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
@@ -379,6 +386,8 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
       <button class="ghost-btn" id="howBtn1">How to play &amp; scoring</button>
       <button class="ghost-btn" id="installBtn1">⬇ Install app — add to home screen</button>
       <button class="ghost-btn" id="namesBtn1">✎ Player names</button>
+      <button class="ghost-btn" id="deckBtn1">🃏 Card deck — <span id="deckHint1">Classic</span></button>
+      <button class="ghost-btn" id="soundBtn1">🔊 Sound — <span id="soundHint1">on</span></button>
     </div>
   </section>
 
@@ -506,7 +515,7 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
     <h2>Your bid</h2>
     <p class="small muted" id="bidContext">How many tricks will you take?</p>
     <div class="bid-grid" id="bidGrid"></div>
-    <p class="small muted"><b>Nil (0)</b> is a promise to take no tricks at all: +10 points if you pull it off, −10 if you take even one. In a 4-player game your bid adds to your partner's — the team has to make the combined total.</p>
+    <p class="small muted"><b>Nil (0)</b> is a promise to take no tricks at all: +10 points if you pull it off, −10 if you take even one. In a 4-player game your bid adds to your partner's — the team has to make the combined total — except Nil, which is scored on its own, separate from your partner's bid.</p>
   </div>
 </div>
 
@@ -1040,7 +1049,7 @@ function loadSettings(){
   }
   if(s.scoring && SCORING_NAMES[s.scoring]) setScoringMode(s.scoring, true);
   if(s.deck && DECK_NAMES[s.deck]) setDeck(s.deck, true);
-  if(typeof s.sound==='boolean'){ soundOn=s.sound; $('soundHint').textContent=soundOn?'on':'off'; }
+  if(typeof s.sound==='boolean'){ soundOn=s.sound; var st=soundOn?'on':'off'; $('soundHint').textContent=st; var sh1=$('soundHint1'); if(sh1) sh1.textContent=st; }
 }
 function saveGame(){
   if(!G) return;
@@ -1730,7 +1739,17 @@ $('closeInstallBtn').addEventListener('click',function(){
   /* If the install sheet was opened mid-join, return to that screen. */
   if(typeof mpRestoreJoinUi==='function') mpRestoreJoinUi();
 });
-$('soundBtn').addEventListener('click',function(){ soundOn=!soundOn; $('soundHint').textContent=soundOn?'on':'off'; saveSettings(); if(soundOn) sndWin(); });
+/* One sound setting, two toggle buttons — the Menu's and the start
+   screen's — so both hints always show the same state. */
+function toggleSound(){
+  soundOn=!soundOn;
+  var t=soundOn?'on':'off';
+  $('soundHint').textContent=t;
+  var h1=$('soundHint1'); if(h1) h1.textContent=t;
+  saveSettings(); if(soundOn) sndWin();
+}
+$('soundBtn').addEventListener('click',toggleSound);
+$('soundBtn1').addEventListener('click',toggleSound);
 /* ================= Deck styles ================= */
 var DECK_NAMES={classic:'Classic', ornate:'Ornate Gold', plain:'Plain', midnight:'Midnight'};
 var currentDeck='classic';
@@ -1739,10 +1758,14 @@ function setDeck(name, silent){
   currentDeck=name;
   document.body.setAttribute('data-deck', name);
   $('deckHint').textContent=DECK_NAMES[name];
+  var dh1=$('deckHint1'); if(dh1) dh1.textContent=DECK_NAMES[name];
   document.querySelectorAll('.deck-option').forEach(function(b){ b.classList.toggle('sel', b.getAttribute('data-deck-choice')===name); });
   if(!silent){ beep(700,0.06,0.05); toast('Deck changed — '+DECK_NAMES[name]+' ♠'); }
 }
 $('deckBtn').addEventListener('click',function(){ closeAll(); $('deckOverlay').classList.add('on'); });
+/* The start screen's Card deck button opens the same picker, so a
+   deck can be chosen before the first deal. */
+$('deckBtn1').addEventListener('click',function(){ closeAll(); $('deckOverlay').classList.add('on'); });
 $('closeDeckBtn').addEventListener('click',function(){ closeAll(); reshowResultIfScoring(); });
 /* ================= Player names ================= */
 function nameField(label, value, placeholder, id){
