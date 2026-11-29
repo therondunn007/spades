@@ -942,6 +942,18 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
   </div>
 </div>
 
+<!-- ============ FIRST OPEN: CHOOSE YOUR PLAYER NAME ============ -->
+<div class="overlay" id="welcomeNameOverlay" role="dialog" aria-modal="true" aria-label="Choose your player name">
+  <div class="sheet">
+    <h2>♠ Welcome to Spades!</h2>
+    <p class="small muted">Choose your player name — friends can search for you by this name.</p>
+    <input class="fr-input" id="welcomeNameInput" maxlength="14" placeholder="Your player name" autocomplete="off" aria-label="Your player name">
+    <p class="fr-status" id="welcomeNameStatus" role="status"></p>
+    <button class="big-btn" id="welcomeNameSaveBtn">Save</button>
+    <button class="ghost-btn" id="welcomeNameLaterBtn">Later</button>
+  </div>
+</div>
+
 <!-- ============ TABLE CHAT (TEXT + VOICE) ============ -->
 <div class="overlay" id="chatOverlay" role="dialog" aria-modal="true" aria-label="Table chat">
   <div class="sheet">
@@ -1961,7 +1973,7 @@ function renderAll(){
 }
 
 /* ================= Overlays & menu wiring ================= */
-function closeAll(){ ['menuOverlay','bidOverlay','resultOverlay','howOverlay','installOverlay','deckOverlay','namesOverlay','mpOverlay','lobbyOverlay','friendsOverlay','notifyOverlay','joinAsOverlay','joinNameOverlay','chatOverlay','tablesOverlay','inviteOverlay'].forEach(function(id){ var el=$(id); if(el) el.classList.remove('on'); }); }
+function closeAll(){ ['menuOverlay','bidOverlay','resultOverlay','howOverlay','installOverlay','deckOverlay','namesOverlay','mpOverlay','lobbyOverlay','friendsOverlay','notifyOverlay','joinAsOverlay','joinNameOverlay','welcomeNameOverlay','chatOverlay','tablesOverlay','inviteOverlay'].forEach(function(id){ var el=$(id); if(el) el.classList.remove('on'); }); }
 /* A scored hand that has not been dealt on from yet (phase 'scoring')
    must always keep a way forward. Sheets opened over the hand-result
    sheet — table chat from its "Table chat" button, the Menu, How to
@@ -2257,7 +2269,7 @@ document.querySelectorAll('.deck-option').forEach(function(btn){
 });
 setDeck('classic', true);
 document.querySelectorAll('.overlay').forEach(function(ov){
-  ov.addEventListener('click',function(e){ if(e.target===ov && ov.id!=='bidOverlay' && ov.id!=='resultOverlay' && ov.id!=='joinAsOverlay' && ov.id!=='joinNameOverlay' && ov.id!=='notifyOverlay'){ ov.classList.remove('on'); /* Dismissing a sheet that was covering the hand scores (chat, menu, …) by tapping outside it returns to those scores while a scored hand waits — never to the stranded empty table. */ if(ov.id==='chatOverlay'||ov.id==='menuOverlay'||ov.id==='howOverlay'||ov.id==='deckOverlay'||ov.id==='namesOverlay') reshowResultIfScoring(); } });
+  ov.addEventListener('click',function(e){ if(e.target===ov && ov.id!=='bidOverlay' && ov.id!=='resultOverlay' && ov.id!=='joinAsOverlay' && ov.id!=='joinNameOverlay' && ov.id!=='welcomeNameOverlay' && ov.id!=='notifyOverlay'){ ov.classList.remove('on'); /* Dismissing a sheet that was covering the hand scores (chat, menu, …) by tapping outside it returns to those scores while a scored hand waits — never to the stranded empty table. */ if(ov.id==='chatOverlay'||ov.id==='menuOverlay'||ov.id==='howOverlay'||ov.id==='deckOverlay'||ov.id==='namesOverlay') reshowResultIfScoring(); } });
 });
 /* player count selector */
 document.querySelectorAll('#countSeg button').forEach(function(btn){
@@ -6548,20 +6560,19 @@ function frWatchDirectoryPlayers(){
   Object.keys(FR.outgoing||{}).forEach(function(uid){ frWatchUid(uid); });
 }
 /* ---------- Claim / change my handle ---------- */
-function frClaim(){
-  var h=frNorm($('frHandleInput').value);
-  if(!h){ frHandleStatus('That name doesn\'t work — use 3–16 letters, numbers or underscores.'); return; }
-  frHandleStatus('Checking that name…');
-  frEnsure().then(function(){
+/* The claim itself, shared by the Friends sheet (frClaim below) and the
+   first-open player-name dialog: runs the unique-claim transaction on
+   handles/{h} and, on success, records the handle on this phone and in
+   the player's profile, freeing any previous handle. Resolves 'ok' when
+   the name is this player's, 'taken' when someone else holds it, and
+   rejects when the claim could not be attempted (no connection). */
+function frClaimHandle(h){
+  return frEnsure().then(function(){
     return frDb('handles/'+h).transaction(function(cur){
       if(cur===null || cur===FR.uid) return FR.uid;
       return undefined; /* taken by someone else — abort */
     }).then(function(res){
-      if(!res || !res.committed){
-        frHandleStatus('@'+h+' is already taken by another player — the first player to claim a name keeps it. Try a different name.');
-        sndBad();
-        return;
-      }
+      if(!res || !res.committed) return 'taken';
       var old=FR.handle;
       FR.handle=h;
       try{ localStorage.setItem(FR_HANDLE_KEY, h); }catch(e){}
@@ -6571,10 +6582,23 @@ function frClaim(){
           if(s.val()===FR.uid) frDb('handles/'+old).set(null).catch(function(){});
         });
       }
-      frHandleStatus('Your game name is @'+h+' — friends can find you by that name, by search, or in the browse list.');
-      toast('Game name claimed: @'+h+' ♠');
-      frRenderAll();
+      return 'ok';
     });
+  });
+}
+function frClaim(){
+  var h=frNorm($('frHandleInput').value);
+  if(!h){ frHandleStatus('That name doesn\'t work — use 3–16 letters, numbers or underscores.'); return; }
+  frHandleStatus('Checking that name…');
+  frClaimHandle(h).then(function(outcome){
+    if(outcome==='taken'){
+      frHandleStatus('@'+h+' is already taken by another player — the first player to claim a name keeps it. Try a different name.');
+      sndBad();
+      return;
+    }
+    frHandleStatus('Your game name is @'+h+' — friends can find you by that name, by search, or in the browse list.');
+    toast('Game name claimed: @'+h+' ♠');
+    frRenderAll();
   }).catch(function(){
     frHandleStatus('Could not connect to the multiplayer service. Check your internet connection and try again — solo play still works offline.');
   });
@@ -6675,6 +6699,87 @@ function frDeleteHandle(){
     }
   });
 }
+/* ---------- First-open player-name dialog ----------
+   Shown once per open on the start screen whenever this player has no
+   claimed game name — never had one, or deleted it (frDeleteHandle
+   clears FR.handle and the saved local copy, so the check below sees
+   the name is gone and the dialog returns). The claimed state is read
+   from FR.handle when the Friends service has connected, and from its
+   saved local copy (FR_HANDLE_KEY, kept in sync by the claim, profile
+   and delete flows) before that — opening the game never forces a
+   network connection just to decide. Saving sets the display name
+   (the same cleanName/saveSettings path as the multiplayer join-name
+   gate) AND claims it as the searchable handle through frClaimHandle,
+   so the join gate will not need to ask again either. "Later" saves
+   nothing, so the dialog simply comes back on the next open. */
+function frClaimedHandle(){
+  if(FR.handle) return FR.handle;
+  try{ return localStorage.getItem(FR_HANDLE_KEY)||null; }catch(e){ return null; }
+}
+var WELCOME_NAME={ busy:false };
+function welcomeNameMaybeShow(){
+  /* Start screen only, on load: a resumed autosaved game, a table
+     reconnect or an invite link owns the screen instead, and the
+     tutorial (started by a tap, never at load) must never see it. */
+  try{ if(new URLSearchParams(location.search).get('room')) return; }catch(e){}
+  var start=$('startScreen');
+  if(!start || !start.classList.contains('on')) return;
+  if(typeof TUT!=='undefined' && TUT) return;
+  if(document.querySelector('.overlay.on')) return;
+  if(frClaimedHandle()) return;
+  var inp=$('welcomeNameInput');
+  if(inp && !inp.value && customNames.you) inp.value=customNames.you;
+  frSetStatus('welcomeNameStatus','');
+  $('welcomeNameOverlay').classList.add('on');
+  setTimeout(function(){ var i=$('welcomeNameInput'); if(i) i.focus(); }, 350);
+}
+function welcomeNameSetBusy(busy){
+  WELCOME_NAME.busy=busy;
+  var s=$('welcomeNameSaveBtn'), l=$('welcomeNameLaterBtn');
+  if(s) s.disabled=busy;
+  if(l) l.disabled=busy;
+}
+function welcomeNameSave(){
+  if(WELCOME_NAME.busy) return;
+  var name=cleanName($('welcomeNameInput').value);
+  if(!name){ frSetStatus('welcomeNameStatus','Type the name you want to play under.'); return; }
+  var h=frNorm(name);
+  if(!h){ frSetStatus('welcomeNameStatus','That name doesn\'t work as a game name — use 3–16 letters, numbers or underscores.'); return; }
+  welcomeNameSetBusy(true);
+  frSetStatus('welcomeNameStatus','Saving your name…');
+  /* Set the display name in memory first, so the claimed profile
+     carries it (frClaimHandle records mpMyName(), exactly as the
+     Friends claim flow does); it is only persisted once the claim
+     succeeds, and restored if the name turns out to be taken. */
+  var prevName=customNames.you;
+  customNames.you=name;
+  frClaimHandle(h).then(function(outcome){
+    welcomeNameSetBusy(false);
+    if(outcome==='taken'){
+      customNames.you=prevName;
+      frSetStatus('welcomeNameStatus','That name is already taken — try another one');
+      sndBad();
+      return;
+    }
+    saveSettings();
+    $('welcomeNameOverlay').classList.remove('on');
+    toast('Welcome, '+name+'! Friends can find you as @'+h+' ♠');
+  }).catch(function(){
+    welcomeNameSetBusy(false);
+    customNames.you=prevName;
+    frSetStatus('welcomeNameStatus','Your name couldn\'t be saved — check your internet connection and try again, or tap Later.');
+  });
+}
+$('welcomeNameSaveBtn').addEventListener('click', welcomeNameSave);
+$('welcomeNameLaterBtn').addEventListener('click', function(){
+  if(WELCOME_NAME.busy) return;
+  $('welcomeNameOverlay').classList.remove('on');
+});
+$('welcomeNameInput').addEventListener('keydown', function(e){ if(e.key==='Enter') welcomeNameSave(); });
+/* One check per open, just after load, once the start screen (or a
+   resumed game / reconnecting table) has settled into place. */
+setTimeout(welcomeNameMaybeShow, 700);
+
 /* ---------- Friend requests ---------- */
 function frSendRequestTo(toUid, toHandle){
   if(!FR.uid){
