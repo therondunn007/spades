@@ -1042,26 +1042,84 @@ function noiseBurstAt(when, dur, freq, vol){
   var offset=Math.random()*0.12;
   src.start(when, offset, dur+0.03); src.stop(when+dur+0.04);
 }
-/* The snap a card makes landing on the table — one short flick. */
+/* One card flick for the shuffle: a noise burst through a bandpass
+   whose centre sweeps DOWN from fFrom to fTo across the burst — a
+   real card's tick starts bright and dulls as it lands. Attack is a
+   few ms; fFrom/fTo/vol are randomised per flick by the caller so no
+   two flicks sound alike. */
+function noiseFlickAt(when, dur, fFrom, fTo, vol){
+  var src=actx.createBufferSource(); src.buffer=getNoiseBuffer();
+  var f=actx.createBiquadFilter(); f.type='bandpass'; f.Q.value=0.9;
+  f.frequency.setValueAtTime(fFrom, when);
+  f.frequency.exponentialRampToValueAtTime(Math.max(200, fTo), when+dur);
+  var g=actx.createGain();
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(vol, when+0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+  src.connect(f); f.connect(g); g.connect(actx.destination);
+  var offset=Math.random()*0.12;
+  src.start(when, offset, dur+0.03); src.stop(when+dur+0.04);
+}
+/* The snap a card makes landing on the table: a sharp bright tick
+   that dulls as the card settles, plus a soft low thump for the
+   table impact underneath. ~80ms total. */
 function sndSnap(){
   if(!soundOn) return;
   try{
     ensureAudio();
-    noiseBurstAt(actx.currentTime, 0.075, 1900, 0.11);
+    var t=actx.currentTime;
+    /* Broadband tick: filter sweeps ~3400Hz down to ~900Hz. */
+    noiseFlickAt(t, 0.07, 3400, 900, 0.12);
+    /* Table thump: short low sine that also drops in pitch as it
+       dies, like a soft knock on wood. */
+    var o=actx.createOscillator(), g=actx.createGain();
+    o.type='sine';
+    o.frequency.setValueAtTime(160, t);
+    o.frequency.exponentialRampToValueAtTime(110, t+0.045);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.055, t+0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+0.05);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t+0.06);
   }catch(e){}
 }
-/* A riffle shuffle: a run of rapid flicks over roughly a second.
-   New games only — hooked to startGame / the guest new-game check,
-   never to the per-hand deal. */
+/* A riffle shuffle: 12–18 uneven flicks cascading over ~0.9–1.2s,
+   each with its own pitch sweep and volume, over a soft low rustle
+   (the two halves bridging together). The gaps are randomised —
+   a real riffle is never a steady beat. New games only — hooked to
+   startGame / the guest new-game check, never to the per-hand deal. */
 function sndShuffle(){
   if(!soundOn) return;
   try{
     ensureAudio();
-    var t0=actx.currentTime+0.02;
-    for(var i=0;i<10;i++){
-      var freq=1500+(i%2===0?350:-150)+Math.random()*250;
-      noiseBurstAt(t0+i*0.082, 0.05, freq, 0.07);
+    var t=actx.currentTime+0.02;
+    var flicks=12+Math.floor(Math.random()*7); /* 12–18 */
+    /* Irregular gaps (30–110ms), then scaled so the whole cascade
+       lands in the 0.9–1.2s window while keeping its uneven shape. */
+    var gaps=[], raw=0;
+    for(var gi=0; gi<flicks; gi++){ var gv=0.03+Math.random()*0.08; gaps.push(gv); raw+=gv; }
+    var target=0.9+Math.random()*0.3, scale=target/raw, total=0;
+    for(var i=0;i<flicks;i++){
+      var gap=gaps[i]*scale;
+      var fFrom=2200+Math.random()*1600;
+      var fTo=700+Math.random()*700;
+      var vol=0.045+Math.random()*0.035;
+      var dur=0.03+Math.random()*0.025;
+      noiseFlickAt(t, dur, fFrom, fTo, vol);
+      t+=gap; total+=gap;
     }
+    /* Soft rustle underneath: lowpassed noise at low volume for the
+       length of the cascade. */
+    var src=actx.createBufferSource(); src.buffer=getNoiseBuffer(); src.loop=true;
+    var f=actx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=900;
+    var g=actx.createGain();
+    var end=actx.currentTime+0.02+total;
+    g.gain.setValueAtTime(0.0001, actx.currentTime+0.02);
+    g.gain.exponentialRampToValueAtTime(0.018, actx.currentTime+0.12);
+    g.gain.setValueAtTime(0.018, Math.max(actx.currentTime+0.13, end-0.15));
+    g.gain.exponentialRampToValueAtTime(0.0001, end+0.05);
+    src.connect(f); f.connect(g); g.connect(actx.destination);
+    src.start(actx.currentTime+0.02, Math.random()*0.1); src.stop(end+0.08);
   }catch(e){}
 }
 function sndWin(){ beep(740,0.09,0.06); setTimeout(function(){ beep(980,0.1,0.05); },90); }
