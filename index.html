@@ -415,7 +415,7 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
   .wrap .card.mini .r,.wrap .card.mini .s{font-size:15px}
   .wrap .card.mini .big{font-size:26px}
   .msg{font-size:15px;min-height:22px;margin:6px 4px 2px;line-height:1.35}
-  .hand-label{font-size:12px;margin:5px 2px 4px}
+  .hand-label{font-size:12px;margin:5px 2px 12px}
   .card{width:56px;height:79px}
   .wrap .card .r,.wrap .card .s{font-size:17px}
   .wrap .card .big{font-size:30px}
@@ -456,7 +456,7 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
   .wrap .card.mini .big{font-size:24px}
   .trick-slot .who{font-size:10.5px}
   .msg{font-size:14.5px;min-height:20px;margin:5px 4px 2px}
-  .hand-label{font-size:11.5px;line-height:1.3;margin:4px 2px 3px}
+  .hand-label{font-size:11.5px;line-height:1.3;margin:4px 2px 12px}
   .card{width:50px;height:71px}
   .wrap .card .r,.wrap .card .s{font-size:16px}
   .wrap .card .big{font-size:28px}
@@ -493,7 +493,7 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
   .seat-left .opp .backs,.seat-right .opp .backs{font-size:9.5px;letter-spacing:0;line-height:1.25}
   .seat-left .opp .dt,.seat-right .opp .dt{font-size:9px;line-height:1.22}
   .msg{font-size:14px;min-height:19px;margin:4px 4px 1px}
-  .hand-label{font-size:11px;margin:3px 2px}
+  .hand-label{font-size:11px;margin:3px 2px 12px}
   .card{width:45px;height:64px;border-radius:7px;padding:4px 5px}
   .wrap .card .r,.wrap .card .s{font-size:15px}
   .wrap .card .big{font-size:25px}
@@ -1014,7 +1014,56 @@ function beep(freq, dur, vol){
     o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime+(dur||0.07));
   }catch(e){}
 }
-function sndPlay(){ beep(520,0.06,0.05); }
+/* Filtered-noise card sounds, synthesised with the same lazy
+   AudioContext as beep() — no audio files, so the installed app
+   keeps working offline. Both obey soundOn exactly like beep(). */
+var noiseBuf = null;
+function ensureAudio(){
+  if(!actx) actx = new (window.AudioContext||window.webkitAudioContext)();
+  if(actx.state==='suspended') actx.resume();
+  return actx;
+}
+function getNoiseBuffer(){
+  if(noiseBuf) return noiseBuf;
+  var len=Math.max(1, Math.floor(actx.sampleRate*0.25));
+  noiseBuf=actx.createBuffer(1, len, actx.sampleRate);
+  var d=noiseBuf.getChannelData(0);
+  for(var i=0;i<len;i++) d[i]=Math.random()*2-1;
+  return noiseBuf;
+}
+function noiseBurstAt(when, dur, freq, vol){
+  var src=actx.createBufferSource(); src.buffer=getNoiseBuffer();
+  var f=actx.createBiquadFilter(); f.type='bandpass'; f.frequency.value=freq; f.Q.value=0.8;
+  var g=actx.createGain();
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(vol, when+0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+  src.connect(f); f.connect(g); g.connect(actx.destination);
+  var offset=Math.random()*0.12;
+  src.start(when, offset, dur+0.03); src.stop(when+dur+0.04);
+}
+/* The snap a card makes landing on the table — one short flick. */
+function sndSnap(){
+  if(!soundOn) return;
+  try{
+    ensureAudio();
+    noiseBurstAt(actx.currentTime, 0.075, 1900, 0.11);
+  }catch(e){}
+}
+/* A riffle shuffle: a run of rapid flicks over roughly a second.
+   New games only — hooked to startGame / the guest new-game check,
+   never to the per-hand deal. */
+function sndShuffle(){
+  if(!soundOn) return;
+  try{
+    ensureAudio();
+    var t0=actx.currentTime+0.02;
+    for(var i=0;i<10;i++){
+      var freq=1500+(i%2===0?350:-150)+Math.random()*250;
+      noiseBurstAt(t0+i*0.082, 0.05, freq, 0.07);
+    }
+  }catch(e){}
+}
 function sndWin(){ beep(740,0.09,0.06); setTimeout(function(){ beep(980,0.1,0.05); },90); }
 function sndBad(){ beep(180,0.12,0.06); }
 
@@ -1385,6 +1434,7 @@ function startGame(count){
   $('gameScreen').classList.add('on');
   closeAll();
   newDeal();
+  sndShuffle();
   toast('New game — '+SCORING_NAMES[selectedScoring]+', first to 35. Good luck ♠');
 }
 function backToStart(){
@@ -1691,7 +1741,6 @@ function playCard(pIdx, card){
      table applies it and every phone re-renders from the room. */
   if(typeof MP!=='undefined' && MP && MP.active && !MP.isHost){
     mpSendIntent({type:'play', card:{suit:card.suit, rank:card.rank}});
-    sndPlay();
     return;
   }
   var p=G.players[pIdx];
@@ -1699,7 +1748,7 @@ function playCard(pIdx, card){
   if(hi<0) return;
   p.hand.splice(hi,1);
   G.trick.push({p:pIdx, card:card});
-  if(pIdx===0) sndPlay();
+  sndSnap();
   if(G.trick.length===1){
     /* A lead card starts a new trick: replace the previous trick's
        announcement right away, so it never lingers over this trick. */
@@ -2731,7 +2780,13 @@ var MP={
      guest can tell which seats are human (_pubPlayers). */
   _turnKey:null, _turnSince:0, _nudgedKey:null, _autoNudgeKey:null,
   _bannerKey:null, _nudgeSeenId:null, _nudgeRelay:null, _pubPlayers:null,
-  _nudgeUiKey:null
+  _nudgeUiKey:null,
+  /* Card sounds on guests: the last trick signature seen in
+     mpApplyPublicNow (_snapSig, null until the first apply primes
+     it silently) and the deal already shuffle-sounded for a new
+     game (_shuffleDealId). _shuffleDealId deliberately survives
+     leaving a table, so rejoining the same game never replays it. */
+  _snapSig:null, _shuffleDealId:null
 };
 function mpMyName(){ return playerNameFor(selectedCount,0); }
 /* Seat maths: the game engine always sees the local player at index 0,
@@ -5253,6 +5308,24 @@ function mpGuestReady(){
   var rb=$('reviewBar'); if(rb) rb.hidden=true;
   setMsg('You\'re ready — <b>waiting for the rest of the table</b> to look over their cards…');
 }
+/* Guest new-game shuffle: a guest never calls startGame — the deal
+   arrives over the room — so the shuffle sound is sounded here,
+   exactly once per new game, when this phone's own hand for hand 1
+   has actually arrived. Guarded by the deal's unique ID: Next deal
+   (handNo > 1), joining mid-game, and rejoining or rebuilding the
+   same game (same dealId already recorded) all stay silent, as does
+   a hand still in flight — the check runs again when the hand lands
+   (this listener re-applies the last public state, and the public
+   apply below runs the same check). */
+function mpMaybeShuffleForNewGame(){
+  if(!G || !MP.active || MP.isHost) return;
+  if(G.handNo!==1) return;
+  if(!G.dealId) return;
+  if(MP._shuffleDealId===G.dealId) return;
+  if(!MP.myCards || MP.myCards.length < G.cardsPer) return;
+  MP._shuffleDealId=G.dealId;
+  sndShuffle();
+}
 function mpWatchGuestGame(){
   mpListen(mpRef('hands/'+MP.uid), 'value', function(snap){
     MP.myCards=snap.val()||[];
@@ -5262,6 +5335,7 @@ function mpWatchGuestGame(){
       MP.myCards=arr.filter(function(c){ return !!c; });
     }
     if(MP.lastPub) mpApplyPublic(MP.lastPub);
+    mpMaybeShuffleForNewGame();
   });
   mpListen(mpRef('public'), 'value', function(snap){
     var pub=snap.val();
@@ -5392,6 +5466,31 @@ function mpApplyPublicNow(pub){
     cardsPer:pub.cardsPer, handNo:pub.handNo, dealId:pub.dealId||null, over:!!pub.over, scoringMode:pub.scoringMode,
     bidQueue:[]
   };
+  /* Card snap on guests: sound each card the moment it lands in the
+     rebuilt trick — remote players' cards, the host's, and this
+     phone's own card arriving via the public state alike. Diff the
+     trick (in view coordinates) against the remembered signature:
+     the first apply only primes it, so cards already on the table
+     when this phone arrived stay silent; a re-applied finished
+     trick (the held-trick path) has the same signature and never
+     re-snaps; cards leaving the table when a trick clears are not
+     new and stay silent too. */
+  (function(){
+    var sigCards=G.trick.map(function(t){ return t.p+':'+t.card.suit+t.card.rank; });
+    var sig=G.handNo+':'+G.trickNo+':'+sigCards.join(',');
+    if(MP._snapSig===null || MP._snapSig===undefined){ MP._snapSig=sig; return; }
+    if(MP._snapSig===sig) return;
+    var oldPrefix=MP._snapSig.split(':').slice(0,2).join(':')+':';
+    var sameTrick = sig.indexOf(oldPrefix)===0;
+    var oldSet={};
+    var oldCardsStr=MP._snapSig.slice(oldPrefix.length);
+    if(oldCardsStr) oldCardsStr.split(',').forEach(function(k){ oldSet[k]=true; });
+    var fresh=0;
+    sigCards.forEach(function(k){ if(!sameTrick || !oldSet[k]) fresh++; });
+    MP._snapSig=sig;
+    for(var si=0; si<fresh; si++) sndSnap();
+  })();
+  mpMaybeShuffleForNewGame();
   if(pub.phase!=='review') MP._readySent=false;
   /* A new deal is a new Ready gate, even when the table goes straight
      back into review (a restarted game): if this phone's Ready tap from
@@ -5514,7 +5613,7 @@ function mpLeaveTable(){
   var qbtn2=$('mpQueueBtn'); if(qbtn2) qbtn2.style.display='none';
   if(MP._joinedTimer){ clearTimeout(MP._joinedTimer); MP._joinedTimer=null; }
   if(MP._holdTimer){ clearTimeout(MP._holdTimer); MP._holdTimer=null; }
-  MP._pendingPub=null; MP._ft=null; MP._lastTrick=null;
+  MP._pendingPub=null; MP._ft=null; MP._lastTrick=null; MP._snapSig=null;
   mpSetCancelReqVisible(false);
   mpReadyListening=false; mpIntentsListening=false;
   nudgeReset();
@@ -5579,7 +5678,7 @@ function mpStepOut(){
   var qbtn2=$('mpQueueBtn'); if(qbtn2) qbtn2.style.display='none';
   if(MP._joinedTimer){ clearTimeout(MP._joinedTimer); MP._joinedTimer=null; }
   if(MP._holdTimer){ clearTimeout(MP._holdTimer); MP._holdTimer=null; }
-  MP._pendingPub=null; MP._ft=null; MP._lastTrick=null;
+  MP._pendingPub=null; MP._ft=null; MP._lastTrick=null; MP._snapSig=null;
   mpSetCancelReqVisible(false);
   mpReadyListening=false; mpIntentsListening=false;
   nudgeReset();
