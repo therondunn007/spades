@@ -4238,6 +4238,16 @@ function mpRebuildFromBackup(backup){
       var da=(a-G.current+G.count)%G.count, db=(b-G.current+G.count)%G.count;
       return da-db;
     });
+  } else if(G.phase==='review'){
+    /* A rebuilt table still waiting for Ready taps has an empty bid
+       queue — the queue above is only rebuilt for a mid-bidding
+       table. Without this, the first Ready tap opens bidding with
+       no queue at all, and nextBid jumps straight to playing with
+       nobody having bid (every bid shows "..."). Rebuild it the way
+       newDeal does, starting after the dealer. */
+    var start2=(G.dealer+1)%G.count;
+    for(var k2=0;k2<G.count;k2++) G.bidQueue.push((start2+k2)%G.count);
+    G.current=G.bidQueue[0];
   }
   return true;
 }
