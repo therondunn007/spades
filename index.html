@@ -1689,6 +1689,20 @@ function nextBid(){
      (see tutRender). */
   if(G.tutorial && typeof TUT!=='undefined' && TUT && TUT.step==='bid' && !TUT._bidAck){ renderAll(); return; }
   if(G.bidQueue.length===0){
+    /* Never start playing with a bid unset: a seat can fall out of the
+       queue — a guest dropped by a mid-bidding rebuild, a bid intent
+       that never landed, a double-fired bid tap — and jumping to play
+       then leaves a "..." bid and corrupt scoring. If anyone still
+       owes a bid, re-queue them in bidding order and prompt the first
+       one instead. */
+    var missing=[];
+    for(var m=0;m<G.count;m++){ var mi=(G.dealer+1+m)%G.count; if(G.players[mi].bid===null) missing.push(mi); }
+    if(missing.length){
+      G.bidQueue=missing;
+      var idx2=G.bidQueue.shift(); G.current=idx2; renderAll();
+      takeBid(idx2);
+      return;
+    }
     G.phase='playing';
     G.leader=(G.dealer+1)%G.count; G.current=G.leader;
     renderAll();
