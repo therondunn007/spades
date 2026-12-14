@@ -3659,13 +3659,7 @@ function mpQueueMaybeOffer(){
   var hold={ uid:first.uid, seat:seat, until:Date.now()+MP_QUEUE_HOLD_MS };
   MP._queueHoldWritten=hold;
   mpRef('queueHold').set(hold).then(function(){
-    try{
-      fetch('/api/queue-notify', {
-        method:'POST',
-        headers:{ 'Content-Type':'application/json' },
-        body:JSON.stringify({ room:MP.code, uid:first.uid })
-      }).catch(function(){});
-    }catch(e){}
+    pushNotifyPost('/api/queue-notify', { room:MP.code, uid:first.uid });
   }).catch(function(){});
 }
 /* Driving side: an unclaimed hold expires — that player leaves the
@@ -4147,16 +4141,10 @@ function nudgeButtonFor(viewIdx){
 /* Fire-and-forget: ask the server to push the waiting player, for
    when their app is closed. Never blocks, never shows an error —
    on copies of the game where /api/nudge-notify doesn't exist the
-   POST simply fails in silence, like the other notify calls. */
+   POST fails to the console only, like the other notify calls. */
 function mpNotifyNudge(toUid){
-  try{
-    if(!MP.code || !MP.uid || !toUid) return;
-    fetch('/api/nudge-notify', {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ room:MP.code, fromUid:MP.uid, toUid:toUid })
-    }).catch(function(){});
-  }catch(e){}
+  if(!MP.code || !MP.uid || !toUid) return;
+  pushNotifyPost('/api/nudge-notify', { room:MP.code, fromUid:MP.uid, toUid:toUid });
 }
 function mpSendNudge(viewIdx){
   if(!MP.active || !G || MP._nudgedKey===MP._turnKey) return;
@@ -4601,6 +4589,7 @@ function mpConnect(){
 var PUSH_VAPID_KEY='BKwmI-dy5JBzPoN1fQNN50k89tTGWarYQiecOGRI3sWX8CJhD2z1vc28YmsC9OdOOaqusV5cVY805Iei-zMRDvI';
 var PUSH_ASKED_KEY='spades.pushAsked.v1';
 var PUSH_TOKEN_KEY='spades.pushToken.v1';
+var PUSH_OFF_KEY='spades.pushOff.v1'; /* explicit Menu off — never silently re-enable */
 var pushMessaging=null, pushSdkPromise=null;
 function pushSupported(){
   return ('Notification' in window) && ('serviceWorker' in navigator) && ('PushManager' in window);
@@ -4609,6 +4598,7 @@ function pushSaved(){
   try{ return JSON.parse(localStorage.getItem(PUSH_TOKEN_KEY)||'null'); }catch(e){ return null; }
 }
 function pushIsOn(){ var s=pushSaved(); return !!(s && s.token); }
+function pushIsOff(){ try{ return !!localStorage.getItem(PUSH_OFF_KEY); }catch(e){ return false; } }
 function pushSyncMenuHint(){ var h=$('notifyHint'); if(h) h.textContent=pushIsOn()?'on':'off'; }
 function mpLoadMessagingSdk(){
   if(window.firebase && window.firebase.messaging) return Promise.resolve();
@@ -4648,9 +4638,12 @@ function pushInitMessaging(){
       }
       if(data.type==='start'){
         toast((cleanName(data.hostName||'')||'The host')+' started the game ♠');
+      }else if(data.type==='queue'){
+        toast(note.title || 'A seat opened at your table ♠');
+      }else if(data.joinerName){
+        toast((cleanName(data.joinerName)||'Someone')+' joined your table ♠');
       }else{
-        var who=cleanName(data.joinerName||'')||'Someone';
-        toast(note.body || (who+' joined your table ♠'));
+        toast(note.title || note.body || 'Someone joined your table ♠');
       }
       try{ beep(880,0.09,0.05); }catch(e){}
     });
@@ -4685,14 +4678,24 @@ function pushEnable(){
     if(!msg) return false;
     return Notification.requestPermission().then(function(perm){
       if(perm!=='granted') return false;
+      /* No registration is passed: the SDK registers
+         /firebase-messaging-sw.js in its own push scope, so it never
+         collides with the app worker sw.js at scope './'. */
       return msg.getToken({ vapidKey:PUSH_VAPID_KEY }).then(function(token){
         if(!token) return false;
         return pushSaveToken(token);
+      }).then(function(ok){
+        if(ok){ try{ localStorage.removeItem(PUSH_OFF_KEY); }catch(e){} }
+        return ok;
       });
     });
-  }).catch(function(){ return false; });
+  }).catch(function(e){
+    try{ console.warn('push enable failed:', (e && (e.code||e.message)) || e); }catch(_){}
+    return false;
+  });
 }
 function pushDisable(){
+  try{ localStorage.setItem(PUSH_OFF_KEY,'1'); }catch(e){}
   var saved=pushSaved();
   var jobs=[];
   if(saved && saved.key && MP.db && MP.uid){
@@ -4705,44 +4708,55 @@ function pushDisable(){
   }
   return Promise.all(jobs).then(function(){ pushSyncMenuHint(); });
 }
-/* Ask once — the first time this player creates or joins a table. */
+/* Granted already: silently (re)register on every open / create / join —
+   tokens rotate, server entries get pruned, uids change, and this is
+   also what arms the foreground onMessage handler. pushSaveToken is a
+   no-op when token+uid are unchanged. An explicit Menu off is respected.
+   Not granted: ask once only (first open / create / join), never again
+   after dismiss/decline, and never when already denied. */
 function pushMaybeAsk(){
   if(!pushSupported()) return;
-  if(pushIsOn()) return;
+  if(Notification.permission==='granted'){
+    if(!pushIsOff()) pushEnable();
+    return;
+  }
   var asked=false;
   try{ asked=!!localStorage.getItem(PUSH_ASKED_KEY); }catch(e){}
-  if(Notification.permission==='granted'){ pushEnable(); return; }
   if(asked || Notification.permission==='denied') return;
   var ov=$('notifyOverlay'); if(ov) ov.classList.add('on');
+}
+/* Fire-and-forget notify POST: never blocks, never toasts (the joiner
+   can't fix the other phone), but a failed endpoint is no longer
+   invisible — it lands in the console with its HTTP status. */
+function pushNotifyPost(url, body){
+  try{
+    fetch(url, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify(body)
+    }).then(function(r){
+      if(r && !r.ok){ try{ console.warn(url+' failed: HTTP '+r.status); }catch(e){} }
+    }).catch(function(e){
+      try{ console.warn(url+' failed:', (e && e.message) || e); }catch(_){}
+    });
+  }catch(e){}
 }
 function pushMarkAsked(){ try{ localStorage.setItem(PUSH_ASKED_KEY,'1'); }catch(e){} }
 /* Fire-and-forget: tell the table someone just sat down. Never blocks
    the join, never shows an error — on copies of the game where
    /api/notify doesn't exist (the downloaded file, other links) the
-   POST simply fails in silence. */
+   POST fails to the console only. */
 function mpNotifyJoined(){
-  try{
-    if(!MP.code || !MP.uid) return;
-    fetch('/api/notify', {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ room:MP.code, joinerUid:MP.uid, joinerName:mpMyName() })
-    }).catch(function(){});
-  }catch(e){}
+  if(!MP.code || !MP.uid) return;
+  pushNotifyPost('/api/notify', { room:MP.code, joinerUid:MP.uid, joinerName:mpMyName() });
 }
 /* Fire-and-forget: the host started the game, so tell the rest of the
    table. Never blocks the start, never shows an error — on copies of
    the game where /api/game-start doesn't exist the POST simply fails
    in silence. */
 function mpNotifyGameStarted(){
-  try{
-    if(!MP.code || !MP.uid) return;
-    fetch('/api/game-start', {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ room:MP.code, hostUid:MP.uid, hostName:mpMyName() })
-    }).catch(function(){});
-  }catch(e){}
+  if(!MP.code || !MP.uid) return;
+  pushNotifyPost('/api/game-start', { room:MP.code, hostUid:MP.uid, hostName:mpMyName() });
 }
 
 /* ================= Join as teammate or opponent =================
@@ -7489,6 +7503,11 @@ setTimeout(welcomeNameMaybeShow, 700);
    downloaded file copy). */
 setTimeout(function(){
   try{
+    /* Already granted: silent re-register + foreground handler on every
+       open, even into a resumed game or behind the welcome dialog —
+       no overlay is shown in that path. The ask itself still waits for
+       a clean start screen. */
+    if(('Notification' in window) && Notification.permission==='granted'){ pushMaybeAsk(); return; }
     var s=$('startScreen');
     if(s && s.classList.contains('on') && !document.querySelector('.overlay.on')) pushMaybeAsk();
   }catch(e){}
