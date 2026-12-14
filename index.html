@@ -627,6 +627,8 @@ a.ghost-btn{text-align:center;text-decoration:none;color:var(--text);box-sizing:
       <button id="howBtn2"><span>📖 How to play &amp; scoring</span><span class="hint"></span></button>
       <button id="soundBtn"><span>🔊 Sound</span><span class="hint" id="soundHint">on</span></button>
       <button id="notifyBtn"><span>🔔 Table notifications</span><span class="hint" id="notifyHint">off</span></button>
+      <button id="partnerProfileBtn" type="button"><span>🧠 Your bot partner is learning your style</span><span class="hint" id="partnerProfileHint">Nate adapts to how you bid and play — on this device only</span></button>
+      <button id="partnerProfileResetBtn" type="button" style="display:none"><span>↺ Forget my style</span><span class="hint">Nate starts learning from scratch</span></button>
       <button id="closeMenuBtn"><span>✕ Close menu</span><span class="hint"></span></button>
     </div>
   </div>
@@ -1627,6 +1629,7 @@ function newDeal(){
   G.current=G.bidQueue[0];
   /* Multiplayer host: a fresh deal clears everyone's Ready taps. */
   if(typeof MP!=='undefined' && MP && MP.active && MP.isHost && typeof mpResetReady==='function') mpResetReady();
+  obsNewDeal();
   renderAll();
   setMsg('Hand '+G.handNo+' — <b>'+escHtml(G.players[G.dealer].name)+'</b> dealt. <b>Look over your cards below</b>, then tap <b>Ready</b> when you want to bid.');
   /* No bidding timer: the player reviews their hand for as long as they
@@ -1727,7 +1730,7 @@ function takeBid(idx){
   var myEpoch=epoch;
   setTimeout(function(){
     if(myEpoch!==epoch||!G||G.phase!=='bidding') return;
-    G.players[idx].bid=aiBid(G.players[idx]);
+    G.players[idx].bid=aiBid(G.players[idx], idx);
     setMsg('<b>'+escHtml(G.players[idx].name)+'</b> bids '+(G.players[idx].bid===0?'<b>Nil</b>':'<b>'+G.players[idx].bid+'</b>')+'.');
     /* Tutorial: the bid announcement holds until the player taps
        Next in the guide bar. The next computer bid used to land
@@ -1758,7 +1761,7 @@ function showBidUI(){
         $('bidOverlay').classList.remove('on');
         /* Multiplayer guest: the bid is a write to the room; the host applies it. */
         if(typeof MP!=='undefined' && MP && MP.active && !MP.isHost){ mpSendIntent({type:'bid', value:bid}); beep(660,0.06,0.05); setMsg('You bid '+(bid===0?'<b>Nil</b>':'<b>'+bid+'</b>')+' — waiting for the table…'); return; }
-        G.players[0].bid=bid; beep(660,0.06,0.05);
+        G.players[0].bid=bid; obsHumanBid(bid); beep(660,0.06,0.05);
         renderAll(); nextBid();
       });
       grid.appendChild(btn);
@@ -1767,10 +1770,181 @@ function showBidUI(){
   $('bidOverlay').classList.add('on');
 }
 
-/* ================= AI ================= */
-function aiBid(p){
+
+/* ================= Adaptive bot partner =================
+   The bot in the partner seat (Nate in solo play, or a bot filling the
+   seat across from the host) learns THIS device's player: how they bid
+   against their hand strength, how often nils work, how they handle
+   trump, whether they fight for tricks or duck, and so on. The profile
+   is a set of confidence-weighted running estimates kept only in this
+   device's local storage — it is never uploaded, never shared with the
+   table, and every player's phone learns its own player. Priors match
+   today's bot, so a brand-new player's first games play exactly as
+   before; adaptations fade in only as evidence accumulates. */
+var PROFILE_KEY='spades.partnerProfile.v1';
+var PROFILE_PRIORS={ bidDelta:0, nilRate:0.06, nilSuccess:0.55, trumpLead:0.12,
+  cutRate:0.55, aggression:0.6, coverPartner:0.15, voidCreate:0.4,
+  bagAvoid:0.5, lowLeadStrength:0.5, trumpHold:0.5 };
+var partnerProfile=null;
+function freshProfile(){
+  var s={}; Object.keys(PROFILE_PRIORS).forEach(function(k){ s[k]={n:0,mean:PROFILE_PRIORS[k]}; });
+  return {v:1, hands:0, signals:s};
+}
+function loadProfile(){
+  if(partnerProfile) return partnerProfile;
+  partnerProfile=freshProfile();
+  try{
+    var raw=JSON.parse(localStorage.getItem(PROFILE_KEY)||'null');
+    if(raw && raw.signals){
+      partnerProfile.hands=raw.hands|0;
+      Object.keys(PROFILE_PRIORS).forEach(function(k){
+        var s=raw.signals[k];
+        if(s && typeof s.n==='number' && typeof s.mean==='number' && isFinite(s.mean))
+          partnerProfile.signals[k]={n:Math.max(0,s.n|0), mean:s.mean};
+      });
+    }
+  }catch(e){}
+  return partnerProfile;
+}
+function saveProfile(){ try{ localStorage.setItem(PROFILE_KEY, JSON.stringify(loadProfile())); }catch(e){} }
+function profileObserve(key, value){
+  var prof=loadProfile(), s=prof.signals[key]; if(!s || !isFinite(value)) return;
+  /* EMA with a prior's worth of inertia: early observations nudge,
+     a long history is stable but never frozen. */
+  var alpha=1/(s.n+5); if(alpha<0.04) alpha=0.04;
+  s.mean += alpha*(value-s.mean); s.n++;
+}
+function profileConf(key){ var s=loadProfile().signals[key]; return s ? s.n/(s.n+8) : 0; }
+function profileVal(key){ var s=loadProfile().signals[key]; return s ? s.mean : PROFILE_PRIORS[key]; }
+/* Confidence-shrunk deviation from the prior: 0 for a new player. */
+function profileDev(key){ return profileConf(key)*(profileVal(key)-PROFILE_PRIORS[key]); }
+function partnerBotName(){
+  /* Seat/role, never a fixed name: renaming the bot (solo names are
+     the player's to set) changes the label, not the learning. */
+  if(G && G.count===4 && G.players[2]) return G.players[2].name;
+  return playerNameFor(4,2);
+}
+function profileSummaryText(){
+  var prof=loadProfile(), bits=[];
+  if(prof.hands<3) return partnerBotName()+' is learning your style — a few hands in, he starts adapting his bids and leads to you. Stays on this device.';
+  var bd=profileDev('bidDelta');
+  if(bd>0.25) bits.push('you bid bold');
+  else if(bd<-0.25) bits.push('you bid careful');
+  if(profileDev('nilRate')>0.06) bits.push(profileVal('nilSuccess')>=0.55?'your nils usually land':'your nils are shaky');
+  if(profileDev('trumpHold')>0.12) bits.push('you hold trump');
+  else if(profileDev('cutRate')>0.15) bits.push('you cut early');
+  if(profileDev('aggression')>0.12) bits.push('you fight for tricks');
+  else if(profileDev('aggression')<-0.12) bits.push('you duck and wait');
+  if(profileDev('bagAvoid')>0.15) bits.push('you dodge bags');
+  if(!bits.length) bits.push('balanced style so far');
+  return partnerBotName()+' has learned: '+bits.join(' · ')+' ('+prof.hands+' hands, this device only).';
+}
+function renderProfileMenu(){
+  var hint=$('partnerProfileHint'), reset=$('partnerProfileResetBtn');
+  var btn=$('partnerProfileBtn');
+  if(btn && btn.firstElementChild) btn.firstElementChild.textContent='🧠 '+partnerBotName()+' is learning your style';
+  if(hint) hint.textContent=profileSummaryText();
+  if(reset) reset.style.display=loadProfile().hands>0?'':'none';
+}
+/* Is the bot at pIdx the partner of this device's player (seat 0)?
+   Solo: Nate across the table. Multiplayer host: a bot filling the
+   seat across from the host. Guests' partners are decided on the
+   host's device, so a guest device never adapts (or learns) here. */
+function isAdaptivePartner(pIdx){
+  if(!G || G.count!==4 || pIdx!==2 || G.tutorial) return false;
+  if(G.players[2].human || G.players[2].remote) return false;
+  if(typeof MP!=='undefined' && MP && MP.active && !MP.isHost) return false;
+  return true;
+}
+function learningActive(){
+  if(!G || G.count!==4 || G.tutorial) return false;
+  if(G.players[2].human || G.players[2].remote) return false;
+  if(typeof MP!=='undefined' && MP && MP.active && !MP.isHost) return false;
+  return true;
+}
+/* Per-hand observation scratch (module state, never saved or shared):
+   the human's hand strength at the deal, suits they've shown void in,
+   and trump they've shown. */
+var OBS=null;
+function obsNewDeal(){
+  OBS=null;
+  if(!learningActive()) return;
+  OBS={ est0:handEstimate(G.players[0].hand), bidSeen:false, voids:{}, spadesShown:0, handNo:G.handNo };
+}
+function obsHumanBid(bid){
+  if(!OBS || OBS.bidSeen || !learningActive()) return;
+  OBS.bidSeen=true;
+  profileObserve('nilRate', bid===0?1:0);
+  if(bid>0) profileObserve('bidDelta', bid-OBS.est0);
+  saveProfile();
+}
+function obsHumanPlay(card){
+  if(!OBS || !learningActive()) return;
+  var hand=G.players[0].hand; /* card still in hand at call time */
+  var trick=G.trick, partner=G.players[2];
+  if(card.suit==='s') OBS.spadesShown++;
+  if(trick.length===0){
+    var hasNonSpade=hand.some(function(c){return c.suit!=='s';});
+    if(hasNonSpade) profileObserve('trumpLead', card.suit==='s'?1:0);
+    if(card.suit!=='s'){
+      var suitCards=hand.filter(function(c){return c.suit===card.suit;});
+      if(suitCards.some(function(c){return c.rank>=13;}))
+        profileObserve('lowLeadStrength', card.rank<=9?1:0);
+    }
+  } else {
+    var led=trick[0].card.suit;
+    var follow=hand.filter(function(c){return c.suit===led;});
+    var winPos=trickWinnerIdx(trick), winner=trick[winPos];
+    var partnerWinning=winner.p===2;
+    if(!follow.length){
+      OBS.voids[led]=true;
+      var hasSpade=hand.some(function(c){return c.suit==='s';});
+      if(hasSpade && !partnerWinning && winner.card.suit!=='s')
+        profileObserve('cutRate', card.suit==='s'?1:0);
+      if(card.suit!=='s'){
+        var suitLen=hand.filter(function(c){return c.suit===card.suit;}).length;
+        profileObserve('voidCreate', suitLen<=2?1:0);
+      }
+    } else if(partnerWinning){
+      var beaters=follow.filter(function(c){return c.rank>winner.card.rank;});
+      if(beaters.length && winner.card.suit===led)
+        profileObserve('coverPartner', card.rank>winner.card.rank?1:0);
+    } else if(winner.card.suit===led){
+      var canBeat=follow.some(function(c){return c.rank>winner.card.rank;});
+      if(canBeat) profileObserve('aggression', card.rank>winner.card.rank?1:0);
+    }
+    /* Bag behaviour: contract already made, late in the hand — do
+       they keep taking tricks or duck under? */
+    var teamBid=(G.players[0].bid>0?G.players[0].bid:0)+(partner.bid>0?partner.bid:0);
+    var teamTricks=G.players[0].tricks+partner.tricks;
+    if(teamBid>0 && teamTricks>=teamBid && G.trickNo>=9 && !partnerWinning){
+      var wouldWin = card.suit==='s' ? (winner.card.suit!=='s'||card.rank>winner.card.rank)
+        : (card.suit===led && winner.card.suit===led && card.rank>winner.card.rank);
+      var couldWin = hand.some(function(c){
+        return c.suit==='s' ? (winner.card.suit!=='s'||c.rank>winner.card.rank)
+          : (c.suit===led && winner.card.suit===led && c.rank>winner.card.rank);
+      });
+      if(couldWin) profileObserve('bagAvoid', wouldWin?0:1);
+    }
+  }
+  /* Trump held back: still holding spades deep into the hand. */
+  if(G.trickNo===10){
+    var spLeft=hand.filter(function(c){return c.suit==='s';}).length;
+    profileObserve('trumpHold', spLeft>=2?1:(spLeft===1?0.5:0));
+  }
+  saveProfile();
+}
+function obsHandEnd(){
+  if(!OBS || !learningActive()) return;
+  var prof=loadProfile(); prof.hands++;
+  if(G.players[0].bid===0) profileObserve('nilSuccess', G.players[0].tricks===0?1:0);
+  OBS=null; saveProfile();
+}
+/* Expected-tricks estimate for a hand (the bot's own yardstick, also
+   used to judge how boldly the human bid against their cards). */
+function handEstimate(hand){
   var est=0, bySuit={c:[],d:[],h:[],s:[]};
-  p.hand.forEach(function(c){ bySuit[c.suit].push(c); });
+  hand.forEach(function(c){ bySuit[c.suit].push(c); });
   Object.keys(bySuit).forEach(function(s){
     var cards=bySuit[s], has=function(r){ return cards.some(function(c){return c.rank===r;}); };
     if(has(14)) est+=1;
@@ -1780,6 +1954,35 @@ function aiBid(p){
   });
   var sp=bySuit.s.length;
   if(sp>3) est+=(sp-3)*0.4;
+  return est;
+}
+/* Partner bid adjustment, in tricks, from the learned profile.
+   partnerBid is the human's bid if already placed, else null. */
+function adaptiveBidAdjust(partnerBid){
+  var adj=0, bd=profileDev('bidDelta');
+  if(partnerBid!==null && partnerBid!==undefined){
+    if(partnerBid===0){
+      /* Carrying a nil: bid a touch stronger, more if their nils wobble. */
+      adj+=0.55 + Math.max(0,-profileDev('nilSuccess'))*1.2;
+    } else if(bd>0){
+      adj+=Math.min(1.4, bd*0.9);        /* cover a bold bidder */
+    } else if(bd<0){
+      adj+=Math.min(0.7, -bd*0.55);      /* stretch: their tricks come cheap, raise the team total */
+    }
+  } else {
+    /* Bidding first: lean on tendencies only. */
+    if(profileDev('nilRate')>0.05) adj+=0.35;
+    if(bd>0.3) adj+=0.3;
+  }
+  return adj;
+}
+
+/* ================= AI ================= */
+function aiBid(p, pIdx){
+  var est=handEstimate(p.hand);
+  var sp=p.hand.filter(function(c){return c.suit==='s';}).length;
+  if(pIdx!==undefined && isAdaptivePartner(pIdx))
+    est+=adaptiveBidAdjust(G.players[0].bid);
   var bid=Math.round(est);
   var hasAceOrKing=p.hand.some(function(c){return c.rank>=13;});
   if(bid<=0){ return (!hasAceOrKing && sp<=1) ? 0 : 1; }
@@ -1803,6 +2006,35 @@ function aiPick(pIdx){
     if(isNil) return high(hand.filter(function(c){return c.suit!=='s';}).concat(hand).slice(0,1)) && low(hand);
     var bySuit={c:[],d:[],h:[],s:[]};
     hand.forEach(function(c){ bySuit[c.suit].push(c); });
+    if(isAdaptivePartner(pIdx)){
+      var partner=G.players[0];
+      if(partner.bid===0){
+        /* Protect the nil: lead winners to pull tricks in, never trump
+           into partner, and prefer suits partner can duck under. */
+        var winners=hand.filter(function(c){return c.suit!=='s'&&c.rank>=13;});
+        if(winners.length) return high(winners);
+        var duckable=['c','d','h'].filter(function(s){ return bySuit[s].length && !(OBS&&OBS.voids[s]); });
+        if(duckable.length) return low(bySuit[duckable[0]]);
+      }
+      /* Lead into partner's known void when they like to cut. */
+      if(OBS && profileDev('cutRate')>0.1){
+        var voidSuits=['c','d','h'].filter(function(s){ return OBS.voids[s] && bySuit[s].length; });
+        if(voidSuits.length) return low(bySuit[voidSuits[0]]);
+      }
+      /* Partner hoards trump: pull the opponents' trump out early so
+         partner's side winners and late trump both cash. */
+      if(profileDev('trumpHold')>0.12 && bySuit.s.length>=3 && G.trickNo<=6)
+        return low(bySuit.s);
+      /* Partner leads trump / cuts aggressively: feed side suits and
+         keep our own trump back for their plan. */
+      if(profileDev('trumpLead')>0.12 || profileDev('cutRate')>0.18){
+        var side=['c','d','h'].filter(function(s){return bySuit[s].length;});
+        if(side.length){
+          side.sort(function(a,b){return bySuit[b].length-bySuit[a].length;});
+          return low(bySuit[side[0]]);
+        }
+      }
+    }
     var bestSuit=null,bestLen=-1;
     ['c','d','h'].forEach(function(s){ if(bySuit[s].length>bestLen){bestLen=bySuit[s].length;bestSuit=s;} });
     if(bestSuit && bySuit[bestSuit].length) return low(bySuit[bestSuit]);
@@ -1821,8 +2053,34 @@ function aiPick(pIdx){
     var nonSpade=hand.filter(function(c){return c.suit!=='s';});
     return nonSpade.length? high(nonSpade) : low(hand);
   }
+  if(isAdaptivePartner(pIdx) && partnerIdx>=0 && G.players[partnerIdx].bid===0 && partnerWinning){
+    /* Partner's nil is winning the trick — take it off them if we can. */
+    if(follow.length){
+      var save=follow.filter(function(c){return winner.card.suit===led && c.rank>winner.card.rank;});
+      if(save.length) return low(save);
+      return low(follow);
+    }
+    var trumpSave=hand.filter(function(c){return c.suit==='s' && (winner.card.suit!=='s'||c.rank>winner.card.rank);});
+    if(trumpSave.length) return low(trumpSave);
+    var shed=hand.filter(function(c){return c.suit!=='s';});
+    return shed.length? high(shed) : low(hand);
+  }
   if(follow.length){
     if(partnerWinning||selfWinning) return low(follow);
+    if(isAdaptivePartner(pIdx)){
+      var partnerStillToPlay = G.trick.every(function(t){return t.p!==partnerIdx;});
+      /* Partner fights for tricks and plays after us: duck and let
+         them take it, saving our high card. */
+      if(partnerStillToPlay && profileDev('aggression')>0.12 && winner.card.suit===led)
+        return low(follow);
+      /* Contract made and partner dodges bags: duck under. */
+      var tBid=(G.players[0].bid>0?G.players[0].bid:0)+(p.bid>0?p.bid:0);
+      var tTricks=G.players[0].tricks+p.tricks;
+      if(tBid>0 && tTricks>=tBid && profileDev('bagAvoid')>0.1 && winner.card.suit===led){
+        var under=follow.filter(function(c){return c.rank<winner.card.rank;});
+        if(under.length) return high(under);
+      }
+    }
     if(winner.card.suit===led){
       var beaters=follow.filter(function(c){return c.rank>winner.card.rank;});
       if(beaters.length) return low(beaters);
@@ -1833,6 +2091,12 @@ function aiPick(pIdx){
   var nonSpade=hand.filter(function(c){return c.suit!=='s';});
   if(partnerWinning) return nonSpade.length? low(nonSpade) : low(hand);
   var spades=hand.filter(function(c){return c.suit==='s';});
+  if(isAdaptivePartner(pIdx) && spades.length && winner.card.suit!=='s'){
+    var pStill=G.trick.every(function(t){return t.p!==partnerIdx;});
+    /* Partner loves cutting and is still to play: leave the trick
+       for them instead of spending our trump. */
+    if(pStill && profileDev('cutRate')>0.18 && nonSpade.length) return low(nonSpade);
+  }
   if(spades.length){
     if(winner.card.suit==='s'){
       var beaters2=spades.filter(function(c){return c.rank>winner.card.rank;});
@@ -1911,6 +2175,7 @@ function playCard(pIdx, card){
   var p=G.players[pIdx];
   var hi=p.hand.findIndex(function(c){return c.suit===card.suit&&c.rank===card.rank;});
   if(hi<0) return;
+  if(pIdx===0) obsHumanPlay(card);
   p.hand.splice(hi,1);
   G.trick.push({p:pIdx, card:card});
   sndSnap();
@@ -1984,6 +2249,7 @@ function finishTrick(){
   scheduleAI();
 }
 function endHand(){
+  obsHandEnd();
   G.phase='scoring';
   var rows=[], gameWinner=null;
   var ents=entities();
@@ -2251,9 +2517,15 @@ $('menuBtn').addEventListener('click',function(){
     var hint=$('menuReturnHint');
     if(hint && sess) hint.textContent='table '+sess.code+' · your seat was kept for you';
   }
+  renderProfileMenu();
   $('menuOverlay').classList.add('on');
 });
 $('closeMenuBtn').addEventListener('click',function(){ closeAll(); reshowResultIfScoring(); });
+$('partnerProfileBtn').addEventListener('click',function(){ renderProfileMenu(); toast(profileSummaryText()); });
+$('partnerProfileResetBtn').addEventListener('click',function(){
+  partnerProfile=freshProfile(); saveProfile(); renderProfileMenu();
+  toast('Done — '+partnerBotName()+' forgot your style and is learning from scratch ♠');
+});
 $('menuNextDealBtn').addEventListener('click',function(){
   /* Exactly the result sheet's Next deal button, from the Menu:
      guests wait for the host, a finished game starts fresh, and
