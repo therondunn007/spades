@@ -11,7 +11,10 @@ const admin = require('firebase-admin');
 let app = null;
 function getApp() {
   if (app) return app;
-  const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT not configured');
+  }
+  const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
   app = admin.initializeApp({
     credential: admin.credential.cert(sa),
     databaseURL: 'https://spades-multiplayer-65d6c-default-rtdb.firebaseio.com',
@@ -31,6 +34,50 @@ function seatedUids(roomData) {
     else if (typeof p === 'string') uids.push(p);
   }
   return uids;
+}
+
+
+// Collect pushTokens/{uid} entries as token -> [db paths], so identical
+// tokens are sent once and every copy of a dead token can be pruned.
+function collectTokens(val, uid, byToken) {
+  const add = (token, key) => {
+    if (typeof token !== 'string' || !token) return;
+    if (!byToken.has(token)) byToken.set(token, []);
+    byToken.get(token).push('pushTokens/' + uid + (key ? '/' + key : ''));
+  };
+  if (typeof val === 'string') add(val, null);
+  else if (val && typeof val === 'object') {
+    for (const k of Object.keys(val)) {
+      const t = val[k];
+      if (typeof t === 'string') add(t, k);
+      else if (t && typeof t.token === 'string') add(t.token, k);
+    }
+  }
+}
+
+// Prune tokens FCM says are dead; surface the first failure code instead
+// of a bare failed count, so a broken send is diagnosable from the
+// response / Vercel logs rather than silent.
+async function reportResult(db, result, byToken, tokens, label) {
+  const dead = [];
+  let firstErr = null;
+  (result.responses || []).forEach((r, i) => {
+    if (r.success || !r.error) return;
+    if (!firstErr) firstErr = r.error;
+    if (r.error.code === 'messaging/registration-token-not-registered' ||
+        r.error.code === 'messaging/invalid-registration-token') {
+      for (const path of byToken.get(tokens[i]) || []) dead.push(path);
+    }
+  });
+  for (const path of dead) await db.ref(path).remove().catch(() => {});
+  if (result.failureCount) {
+    console.error(label + ' push failures: ' + result.failureCount + '/' + tokens.length +
+      (firstErr ? ' first=' + (firstErr.code || firstErr.message || 'unknown') : '') +
+      ' pruned=' + dead.length);
+  }
+  return { sent: result.successCount, failed: result.failureCount, tokens: tokens.length,
+    pruned: dead.length,
+    ...(firstErr ? { reason: firstErr.code || 'send error' } : {}) };
 }
 
 module.exports = async (req, res) => {
@@ -56,22 +103,14 @@ module.exports = async (req, res) => {
     const url = 'https://spades-kappa.vercel.app/?room=' + code;
     const name = String(hostName || 'The host').slice(0, 40);
 
-    const tokens = [];
+    const byToken = new Map();
     for (const uid of seatedUids(roomData)) {
       if (uid === hostUid) continue;
       const tokSnap = await db.ref('pushTokens/' + uid).get();
-      if (!tokSnap.exists()) continue;
-      const val = tokSnap.val();
-      if (typeof val === 'string') tokens.push(val);
-      else if (val && typeof val === 'object') {
-        for (const k of Object.keys(val)) {
-          const t = val[k];
-          if (typeof t === 'string') tokens.push(t);
-          else if (t && typeof t.token === 'string') tokens.push(t.token);
-        }
-      }
+      if (tokSnap.exists()) collectTokens(tokSnap.val(), uid, byToken);
     }
-    if (!tokens.length) return res.status(200).json({ sent: 0, reason: 'no tokens for other players' });
+    const tokens = [...byToken.keys()];
+    if (!tokens.length) return res.status(200).json({ sent: 0, failed: 0, tokens: 0, reason: 'no tokens for other players' });
 
     const result = await admin.messaging().sendEachForMulticast({
       tokens,
@@ -79,9 +118,9 @@ module.exports = async (req, res) => {
       data: { room: code, url: url, type: 'start', hostName: name, tag: 'spades-game-start' },
       webpush: { fcm_options: { link: url } },
     });
-    return res.status(200).json({ sent: result.successCount, failed: result.failureCount });
+    return res.status(200).json(await reportResult(db, result, byToken, tokens, 'game-start'));
   } catch (e) {
     console.error('game-start error', e && e.message ? e.message : e);
-    return res.status(500).json({ error: 'game-start failed' });
+    return res.status(500).json({ error: 'game-start failed: ' + ((e && (e.code || e.message)) || 'unknown') });
   }
 };
