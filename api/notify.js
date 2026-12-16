@@ -112,9 +112,11 @@ module.exports = async (req, res) => {
 
     const result = await admin.messaging().sendEachForMulticast({
       tokens,
-      notification: { title: name + ' joined your table', body: 'Tap to jump in.' },
-      data: { room: code, url, type: 'join', joinerName: name, tag: 'spades-table-join' },
-      webpush: { fcm_options: { link: url } },
+      // Data-only on purpose: a notification payload is auto-displayed by
+      // FCM in the background AND shown again by firebase-messaging-sw.js,
+      // which buzzed players twice for one event. Title/body ride in data;
+      // the service worker shows the single notification.
+      data: { title: name + ' joined your table', body: 'Tap to jump in.', room: code, url, type: 'join', joinerName: name, tag: 'spades-table-join' },
     });
     return res.status(200).json(await reportResult(db, result, byToken, tokens, 'notify'));
   } catch (e) {

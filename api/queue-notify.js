@@ -124,9 +124,11 @@ module.exports = async (req, res) => {
 
     const result = await admin.messaging().sendEachForMulticast({
       tokens,
-      notification: { title: 'A seat opened at your table', body: 'Tap to take your seat.' },
-      data: { room: code, url, type: 'queue', tag: 'spades-queue' },
-      webpush: { fcm_options: { link: url } },
+      // Data-only on purpose: a notification payload is auto-displayed by
+      // FCM in the background AND shown again by firebase-messaging-sw.js,
+      // which buzzed players twice for one event. Title/body ride in data;
+      // the service worker shows the single notification.
+      data: { title: 'A seat opened at your table', body: 'Tap to take your seat.', room: code, url, type: 'queue', tag: 'spades-queue' },
     });
     return res.status(200).json(await reportResult(db, result, byToken, tokens, 'queue-notify'));
   } catch (e) {
